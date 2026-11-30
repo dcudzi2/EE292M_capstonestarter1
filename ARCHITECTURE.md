@@ -54,9 +54,11 @@ curve plotter** (tab "I-V Curves", `#iv`).
   Plotly:
   - linear or log y, linear x, and hover readout of V and I
   - an optional dI/dV trace on its own right-hand axis
-  - in linear mode, `dragmode: "select"` (horizontal): dragging across the
-    plot chooses the fit region, shown as an editable shaded band (Plotly
-    `edits.shapePosition`) that is kept in sync with the From/To boxes
+  - in linear mode, the fit region typed in the From/To boxes, shown as a
+    shaded band that is display-only. Dragging on the plot stays Plotly's
+    zoom; drag-to-select and draggable band edges were removed because they
+    got in the way of zooming. Plotly's `uirevision` (per file, and per
+    linear/log for the y-axis) keeps the zoom across redraws.
   - the dashed fit line and a V_T marker on the voltage axis
 
   In log mode the fit controls are disabled and V_T is a vertical dashed line;

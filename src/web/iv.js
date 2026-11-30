@@ -20,7 +20,6 @@
   let fitRange = null;   // [lower, upper] in volts, or null
   let requestSeq = 0;
   let typingTimer = null;
-  let listening = false; // Plotly event handlers attached
 
   const isLog = () => document.querySelector('input[name="iv-scale"]:checked').value === "log";
   const show = (id, visible) => { $(id).hidden = !visible; };
@@ -91,7 +90,7 @@
     $("iv-fit-controls").disabled = log;
     $("iv-fit-hint").textContent = log
       ? "Switch the current axis to Linear to set or adjust the fit."
-      : "Drag across the curve to select the first linear rise, then drag the band's edges to adjust it.";
+      : "Type the voltage limits of the first linear rise.";
     if (document.activeElement !== $("iv-fit-min")) {
       $("iv-fit-min").value = fitRange ? formatVolts(fitRange[0]) : "";
     }
@@ -111,7 +110,6 @@
   function showError(message) {
     curve = null;
     if (window.Plotly) Plotly.purge(plot);   // never leave a stale plot beside an error
-    listening = false;
     plot.hidden = true;
     show("iv-empty", false);
     clearSide();
@@ -131,16 +129,18 @@
     const fit = curve.fit;
     const layout = {
       title: { text: curve.title },
+      // Keep the user's zoom across redraws (e.g. while typing fit limits) until a
+      // new file is loaded; the y-axis also resets when switching linear/log.
+      uirevision: curve.filename,
       xaxis: { title: { text: "Voltage (V)" }, type: "linear", zeroline: true },
       yaxis: {
         title: { text: log ? "|Current| (A)" : "Current (A)" },
         type: log ? "log" : "linear",
         exponentformat: "power",
+        uirevision: `${curve.filename}:${log ? "log" : "linear"}`,
       },
       hovermode: "closest",
-      // Linear mode: dragging across the plot selects the fit region (horizontal only).
-      dragmode: log ? "zoom" : "select",
-      selectdirection: "h",
+      dragmode: "zoom", // dragging zooms; the fit region is typed in the side panel
       legend: { orientation: "h", x: 0, y: -0.18 },
       margin: { t: 60, r: 30, b: 80, l: 80 },
       paper_bgcolor: "#ffffff",
@@ -175,11 +175,11 @@
     }
 
     if (!log && fitRange) {
-      // The fit region: a shaded band whose edges can be dragged.
+      // The fit region, shown as a shaded band (display only; set it with the boxes).
       layout.shapes.push({
         type: "rect", xref: "x", yref: "paper", x0: fitRange[0], x1: fitRange[1], y0: 0, y1: 1,
         fillcolor: COLORS.band, line: { color: COLORS.fit, width: 1, dash: "dot" },
-        layer: "below", editable: true,
+        layer: "below", editable: false,
       });
     }
     if (fit && !log) {
@@ -215,40 +215,11 @@
     Plotly.react(plot, traces, layout, {
       responsive: true,
       displaylogo: false,
-      edits: { shapePosition: true },
       toImageButtonOptions: { filename: curve.filename.replace(/\.csv$/i, "") },
-    }).then(listen);
-  }
-
-  // --- choosing the fit region ---------------------------------------------------
-
-  function setFitRange(lower, upper) {
-    if (!Number.isFinite(lower) || !Number.isFinite(upper)) return;
-    const range = lower <= upper ? [lower, upper] : [upper, lower];
-    if (range[0] === range[1]) return;
-    fitRange = range;
-    request();
-  }
-
-  function listen() {
-    if (listening) return;
-    listening = true;
-    // Drag across the plot (select mode) to choose a region.
-    plot.on("plotly_selected", (event) => {
-      if (isLog() || !event || !event.range || !event.range.x) return;
-      const [a, b] = event.range.x;
-      setFitRange(a, b);
-    });
-    // Drag the band's edges (or the whole band) to adjust it.
-    plot.on("plotly_relayout", (update) => {
-      if (isLog() || !fitRange) return;
-      const x0 = update["shapes[0].x0"];
-      const x1 = update["shapes[0].x1"];
-      if (x0 === undefined && x1 === undefined) return;
-      const shape = plot.layout.shapes && plot.layout.shapes[0];
-      if (shape) setFitRange(Number(shape.x0), Number(shape.x1));
     });
   }
+
+  // --- choosing the fit region: typed in the side panel only ----------------------
 
   function onTypedLimits() {
     clearTimeout(typingTimer);

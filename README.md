@@ -97,11 +97,11 @@ and a message says which layer and what is wrong.
 - **Hover** over the curve to read V and I at each point. Plotly's toolbar
   (top right of the plot) zooms, pans, resets and downloads a PNG.
 - **Threshold voltage from a linear fit.** With the current axis on
-  **Linear**:
-  1. Drag across the plot over the first linear rise of the curve. The region
-     appears as a shaded band.
-  2. Drag either edge of the band, or type the limits in **From … V to … V**
-     on the right, to adjust it.
+  **Linear**, type the voltage limits of the first linear rise of the curve in
+  **From … V to … V** on the right. The region appears on the plot as a
+  shaded band. Dragging on the plot zooms as usual (double-click to reset the
+  view), so you can zoom in to pick the limits. The zoom is kept while you
+  type limits or change options, until you load another file.
 
   The app fits a straight line I = m·V + b to the measured points in the band
   and reports its x-intercept as **V_T = −b/m** in the box to the right. On the
@@ -112,8 +112,8 @@ and a message says which layer and what is wrong.
   The slope, R² and number of points used appear under the box. A region that
   can't give a threshold is explained instead: fewer than 2 points, a slope
   that isn't rising, or a line that crosses zero outside the sweep.
-- In **Log |I|** mode the fit can't be changed: the band and boxes are
-  disabled. The V_T box still shows the value, and V_T is drawn as a vertical
+- In **Log |I|** mode the fit can't be changed: the boxes are disabled and
+  the band is hidden. The V_T box still shows the value, and V_T is drawn as a vertical
   dashed line. **Clear fit** removes the region, and loading a new file starts
   without one.
 - Tick **dI/dV (conductance g)** to overlay the conductance on its own axis on
