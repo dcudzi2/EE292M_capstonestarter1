@@ -97,12 +97,33 @@ def film_thickness_nm(film: Film) -> float:
 
 
 def layer_thickness_nm(layer: SubstrateLayer | FilmLayer | QuantumWellLayer) -> float:
-    """Thickness of a layer in nm; a quantum-well region has periods + 1 barriers."""
+    """Thickness of a layer in nm, counting every well and barrier of a quantum-well region."""
     if isinstance(layer, QuantumWellLayer):
-        return layer.periods * film_thickness_nm(layer.well) + (
-            layer.periods + 1
-        ) * film_thickness_nm(layer.barrier)
+        return layer.periods * film_thickness_nm(
+            layer.well
+        ) + layer.barrier_count * film_thickness_nm(layer.barrier)
     return film_thickness_nm(layer.film)
+
+
+_SUPERSCRIPT = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+
+
+def format_concentration(per_cm3: float) -> str:
+    """Label a concentration in scientific notation, e.g. 2e19 -> '2×10¹⁹ cm⁻³'."""
+    mantissa, exponent = f"{per_cm3:.2e}".split("e")  # rounding may carry: 9.999e17 -> 1.00e18
+    return f"{_number(float(mantissa), 2)}×10{str(int(exponent)).translate(_SUPERSCRIPT)} cm⁻³"
+
+
+def doping_label(film: Film) -> str:
+    """Dopant and concentration of an n- or p-type film, e.g. 'Mg: 2×10¹⁹ cm⁻³'; else ''."""
+    if film.doping not in (Doping.N, Doping.P):
+        return ""
+    parts = []
+    if film.dopant:
+        parts.append(film.dopant)
+    if film.concentration is not None:
+        parts.append(format_concentration(film.concentration))
+    return ": ".join(parts)
 
 
 def formula(film: Film) -> list[TextPart]:
@@ -121,11 +142,13 @@ def formula(film: Film) -> list[TextPart]:
     if film.material is Material.SIO2:
         return [TextPart(text=f"{prefix}SiO"), TextPart(text="2", sub=True)]
     if film.material is Material.OTHER:
-        return []
+        name = (film.custom_material or "").strip()
+        return [TextPart(text=f"{prefix}{name}")] if name else []
     return [TextPart(text=f"{prefix}{MATERIAL_LABEL[film.material]}")]
 
 
-def _plain(parts: list[TextPart]) -> str:
+def plain_text(parts: list[TextPart]) -> str:
+    """Join label parts into plain text, ignoring subscripts' formatting."""
     return "".join(part.text for part in parts)
 
 
@@ -170,9 +193,10 @@ def _film_block(layer: SubstrateLayer | FilmLayer, y: float, height: float, role
         height=height,
         fill=colour,
         text_color=text_color(colour),
-        title=layer.title.strip() or _plain(parts) or "Layer",
+        title=layer.title.strip() or plain_text(parts) or "Layer",
         formula=parts,
         thickness_label=format_length(film_thickness_nm(layer.film), layer.film.unit),
+        doping_label=doping_label(layer.film),
         labelled=True,
     )
 
@@ -181,12 +205,14 @@ def _mqw_blocks(layer: QuantumWellLayer, y: float) -> tuple[list[Block], Group]:
     """Stripes for a quantum-well region, top to bottom, and its bracket label."""
     blocks: list[Block] = []
     top = y
-    # Top to bottom: barrier, then (well, barrier) per period - symmetric either way.
-    sequence = [("barrier", layer.barrier)] + [
-        item
-        for _ in range(layer.periods)
-        for item in (("well", layer.well), ("barrier", layer.barrier))
-    ]
+    # Top to bottom: optional top cap, wells separated by barriers, optional bottom cap.
+    sequence: list[tuple[str, Film]] = [("barrier", layer.barrier)] if layer.top_barrier else []
+    for index in range(layer.periods):
+        if index:
+            sequence.append(("barrier", layer.barrier))
+        sequence.append(("well", layer.well))
+    if layer.bottom_barrier:
+        sequence.append(("barrier", layer.barrier))
     for role, film in sequence:
         height = WELL_HEIGHT if role == "well" else BARRIER_HEIGHT
         colour = fill(film)
@@ -201,6 +227,7 @@ def _mqw_blocks(layer: QuantumWellLayer, y: float) -> tuple[list[Block], Group]:
                 title="",
                 formula=formula(film),
                 thickness_label=format_length(film_thickness_nm(film), film.unit),
+                doping_label=doping_label(film),
                 labelled=False,
             )
         )
@@ -216,6 +243,14 @@ def _mqw_blocks(layer: QuantumWellLayer, y: float) -> tuple[list[Block], Group]:
         title=layer.title.strip() or f"{layer.periods}× MQW",
         formula=[*well_parts, TextPart(text=" / "), *formula(layer.barrier)],
         thickness_label=f"{layer.periods}× ({well} / {barrier}) = {total}",
+        doping_label="; ".join(
+            f"{name}: {label}"
+            for name, label in (
+                ("wells", doping_label(layer.well)),
+                ("barriers", doping_label(layer.barrier) if layer.barrier_count else ""),
+            )
+            if label
+        ),
     )
     return blocks, group
 
@@ -266,9 +301,15 @@ def _f(
     unit: LengthUnit = LengthUnit.NM,
     composition: float | None = None,
     doping: Doping = Doping.NONE,
+    dopant: str | None = None,
 ) -> Film:
     return Film(
-        material=material, thickness=thickness, unit=unit, composition=composition, doping=doping
+        material=material,
+        thickness=thickness,
+        unit=unit,
+        composition=composition,
+        doping=doping,
+        dopant=dopant,
     )
 
 
@@ -293,7 +334,7 @@ def default_stack() -> Stack:
                 kind="film",
                 id="ncontact",
                 title="n-contact",
-                film=_f(Material.GAN, 2, um, doping=Doping.N),
+                film=_f(Material.GAN, 2, um, doping=Doping.N, dopant="Si"),
             ),
             QuantumWellLayer(
                 kind="mqw",
@@ -307,13 +348,13 @@ def default_stack() -> Stack:
                 kind="film",
                 id="ebl",
                 title="Electron blocking layer",
-                film=_f(Material.ALGAN, 20, composition=0.2, doping=Doping.P),
+                film=_f(Material.ALGAN, 20, composition=0.2, doping=Doping.P, dopant="Mg"),
             ),
             FilmLayer(
                 kind="film",
                 id="pcontact",
                 title="p-contact",
-                film=_f(Material.GAN, 100, doping=Doping.P),
+                film=_f(Material.GAN, 100, doping=Doping.P, dopant="Mg"),
             ),
         ]
     )

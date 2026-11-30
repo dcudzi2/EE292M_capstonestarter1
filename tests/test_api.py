@@ -68,3 +68,17 @@ def test_page_is_served_with_security_headers():
     assert response.status_code == 200
     assert "LED stack" in response.text
     assert "default-src 'self'" in response.headers["content-security-policy"]
+
+
+def test_dopant_reaches_the_diagram_labels():
+    stack = default_stack()
+    stack["layers"][-1]["film"]["concentration"] = 2e19  # p-contact, Mg
+    blocks = client.post("/api/stack/layout", json=stack).json()["blocks"]
+    assert blocks[0]["doping_label"] == "Mg: 2×10¹⁹ cm⁻³"
+
+
+def test_other_material_without_a_name_is_explained():
+    stack = default_stack()
+    stack["layers"][-1]["film"] = {"material": "other", "thickness": 50, "unit": "nm"}
+    detail = client.post("/api/stack/layout", json=stack).json()["detail"]
+    assert "needs a name" in detail

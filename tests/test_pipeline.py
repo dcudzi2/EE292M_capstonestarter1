@@ -183,3 +183,105 @@ def test_rejects_duplicate_ids_and_second_substrate():
         stack({"kind": "film", "id": "sub", "film": film()})
     with pytest.raises(ValidationError):
         stack({"kind": "substrate", "id": "s2", "film": film()})
+
+
+# --- barrier caps ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("bottom", "top", "barriers", "total_nm"),
+    [(True, True, 6, 87), (False, True, 5, 75), (True, False, 5, 75), (False, False, 4, 63)],
+)
+def test_barrier_caps_set_the_barrier_count(
+    bottom: bool, top: bool, barriers: int, total_nm: float
+):
+    mqw = {**MQW, "bottom_barrier": bottom, "top_barrier": top}
+    result = pipeline.layout_stack(stack(mqw))
+    roles = [b.role for b in result.blocks if b.layer_id == "mqw"]
+    assert roles.count("well") == 5
+    assert roles.count("barrier") == barriers
+    assert roles[0] == ("barrier" if top else "well")
+    assert roles[-1] == ("barrier" if bottom else "well")
+    assert result.epi_thickness_nm == pytest.approx(total_nm)
+    assert result.groups[0].thickness_label.endswith(f"= {total_nm} nm")
+
+
+def test_single_well_without_caps_is_just_the_well():
+    mqw = {**MQW, "periods": 1, "bottom_barrier": False, "top_barrier": False}
+    result = pipeline.layout_stack(stack(mqw))
+    assert [b.role for b in result.blocks if b.layer_id == "mqw"] == ["well"]
+    assert result.epi_thickness_nm == pytest.approx(3)
+
+
+# --- custom material names ----------------------------------------------------------
+
+
+def test_other_material_uses_its_custom_name():
+    result = pipeline.layout_stack(
+        stack({"kind": "film", "id": "m", "film": film("other", custom_material="Ni/Au")})
+    )
+    assert pipeline.plain_text(result.blocks[0].formula) == "Ni/Au"
+    assert result.blocks[0].title == "Ni/Au"
+
+
+@pytest.mark.parametrize(
+    "bad_film",
+    [film("other"), film("other", custom_material="  "), film("GaN", custom_material="x")],
+)
+def test_custom_name_only_and_always_for_other(bad_film: dict):
+    with pytest.raises(ValidationError):
+        stack({"kind": "film", "id": "m", "film": bad_film})
+
+
+# --- dopants -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("dopant", "concentration", "expected"),
+    [
+        ("Mg", 2e19, "Mg: 2×10¹⁹ cm⁻³"),
+        ("Si", 5.5e18, "Si: 5.5×10¹⁸ cm⁻³"),
+        ("Si", 9.999e17, "Si: 1×10¹⁸ cm⁻³"),
+        ("Mg", None, "Mg"),
+        (None, 1.25e20, "1.25×10²⁰ cm⁻³"),
+        (None, None, ""),
+    ],
+)
+def test_dopant_label(dopant: str | None, concentration: float | None, expected: str):
+    f = film(doping="p", dopant=dopant, concentration=concentration)
+    result = pipeline.layout_stack(stack({"kind": "film", "id": "p", "film": f}))
+    assert result.blocks[0].doping_label == expected
+
+
+def test_undoped_film_has_no_dopant_label():
+    result = pipeline.layout_stack(stack({"kind": "film", "id": "u", "film": film(doping="u")}))
+    assert result.blocks[0].doping_label == ""
+
+
+def test_doped_quantum_wells_are_labelled_on_the_group():
+    mqw = {**MQW, "barrier": film("GaN", 12, doping="n", dopant="Si", concentration=5e18)}
+    (group,) = pipeline.layout_stack(stack(mqw)).groups
+    assert group.doping_label == "barriers: Si: 5×10¹⁸ cm⁻³"
+
+
+@pytest.mark.parametrize(
+    "bad_film",
+    [
+        film(dopant="Mg"),  # undoped layer
+        film(doping="u", dopant="Mg"),
+        film(doping="p", concentration=1e10),  # below 1e14
+        film(doping="p", concentration=1e23),  # above 1e22
+        film(doping="p", dopant="Mg; rm -rf"),
+        film(doping="p", dopant="ThisIsTooLong"),
+    ],
+)
+def test_rejects_bad_dopants(bad_film: dict):
+    with pytest.raises(ValidationError):
+        stack({"kind": "film", "id": "p", "film": bad_film})
+
+
+def test_default_stack_names_its_dopants():
+    layers = {layer.id: layer for layer in pipeline.presets().default_stack.layers}
+    assert layers["ncontact"].film.dopant == "Si"
+    assert layers["ebl"].film.dopant == "Mg"
+    assert layers["pcontact"].film.dopant == "Mg"

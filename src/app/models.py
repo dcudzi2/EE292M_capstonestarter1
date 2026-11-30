@@ -12,10 +12,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 LayerId = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]
 Title = Annotated[str, Field(max_length=60)]
+# Element symbols or short names such as Mg, Si, Zn, Ge.
+Dopant = Annotated[str, Field(min_length=1, max_length=10, pattern=r"^[A-Za-z][A-Za-z0-9]*$")]
+CustomMaterial = Annotated[str, Field(max_length=40)]
 
 MAX_LAYERS = 40
 MAX_PERIODS = 20
 MAX_THICKNESS_NM = 5_000_000.0  # 5 mm: thicker than any realistic substrate.
+MIN_CONCENTRATION_CM3 = 1e14
+MAX_CONCENTRATION_CM3 = 1e22
 
 
 class LengthUnit(StrEnum):
@@ -72,10 +77,20 @@ class Film(_Strict):
     """One uniform film: material, optional composition and doping, thickness."""
 
     material: Material
+    custom_material: CustomMaterial | None = Field(
+        default=None, description="Material name; required for, and only for, material 'other'."
+    )
     composition: float | None = Field(
         default=None, ge=0, le=1, description="In fraction for InGaN, Al fraction for AlGaN."
     )
     doping: Doping = Doping.NONE
+    dopant: Dopant | None = Field(default=None, description="Dopant species; n- or p-type only.")
+    concentration: float | None = Field(
+        default=None,
+        ge=MIN_CONCENTRATION_CM3,
+        le=MAX_CONCENTRATION_CM3,
+        description="Dopant concentration in cm⁻³; n- or p-type only.",
+    )
     thickness: float = Field(gt=0, description="Thickness in `unit`.")
     unit: LengthUnit = LengthUnit.NM
     color: HexColor | None = Field(
@@ -90,8 +105,17 @@ class Film(_Strict):
                 raise ValueError(f"{self.material} needs a composition (the {element} fraction x)")
         elif self.composition is not None:
             raise ValueError(f"{self.material} takes no composition")
+        if self.material is Material.OTHER:
+            if not (self.custom_material and self.custom_material.strip()):
+                raise ValueError("name the material (material 'other' needs a name)")
+        elif self.custom_material is not None:
+            raise ValueError("only material 'other' takes a custom name")
         if self.doping is not Doping.NONE and self.material not in DOPABLE:
             raise ValueError(f"{self.material} cannot be doped")
+        if self.doping not in (Doping.N, Doping.P) and (
+            self.dopant is not None or self.concentration is not None
+        ):
+            raise ValueError("a dopant and concentration need n- or p-type doping")
         if self.thickness * NM_PER_UNIT[self.unit] > MAX_THICKNESS_NM:
             raise ValueError("thickness must be at most 5 mm")
         return self
@@ -122,7 +146,11 @@ class FilmLayer(_Strict):
 
 
 class QuantumWellLayer(_Strict):
-    """A multiple-quantum-well region: `periods` wells clad by `periods + 1` barriers."""
+    """A multiple-quantum-well region: `periods` wells separated by barriers.
+
+    There is a barrier between each pair of wells, plus an optional cap barrier
+    below the bottom well and above the top well.
+    """
 
     kind: Literal["mqw"]
     id: LayerId
@@ -130,6 +158,13 @@ class QuantumWellLayer(_Strict):
     periods: int = Field(ge=1, le=MAX_PERIODS)
     well: Film
     barrier: Film
+    bottom_barrier: bool = Field(default=True, description="Cap barrier below the bottom well.")
+    top_barrier: bool = Field(default=True, description="Cap barrier above the top well.")
+
+    @property
+    def barrier_count(self) -> int:
+        """Number of barriers: one between each pair of wells, plus each cap."""
+        return self.periods - 1 + int(self.bottom_barrier) + int(self.top_barrier)
 
 
 Layer = Annotated[SubstrateLayer | FilmLayer | QuantumWellLayer, Field(discriminator="kind")]
@@ -171,6 +206,7 @@ class Block(BaseModel):
     title: str
     formula: list[TextPart]
     thickness_label: str
+    doping_label: str = Field(description="Dopant and concentration, e.g. 'Mg: 2×10¹⁹ cm⁻³'.")
     labelled: bool = Field(description="False for the thin stripes inside a quantum-well group.")
 
 
@@ -183,6 +219,7 @@ class Group(BaseModel):
     title: str
     formula: list[TextPart]
     thickness_label: str
+    doping_label: str = Field(description="Dopants of the wells and/or barriers, if any.")
 
 
 class StackLayout(BaseModel):
