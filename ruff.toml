@@ -1,0 +1,12 @@
+target-version = "py314"
+line-length = 100
+extend-exclude = ["docker-demo"]
+
+[lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "N", "S", "D", "ANN"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "D", "ANN", "S310"]

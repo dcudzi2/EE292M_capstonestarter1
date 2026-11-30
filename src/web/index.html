@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GaN LED stack visualizer</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="page-header">
+    <h1>GaN LED stack visualizer</h1>
+    <p>Build an LED material stack and export the diagram for your slides. Not to scale.</p>
+  </header>
+
+  <main>
+    <section class="stack-tool" aria-labelledby="stack-heading">
+      <h2 id="stack-heading">LED material stack</h2>
+      <div class="stack-columns">
+        <div class="editor">
+          <div class="toolbar">
+            <button type="button" id="add-film">+ Add layer</button>
+            <button type="button" id="add-mqw">+ Add quantum wells</button>
+            <button type="button" id="reset-stack" class="secondary">Reset to default</button>
+          </div>
+          <p class="hint">Layers are listed top to bottom, as drawn. Use ▲ ▼ to move a layer.</p>
+          <ol id="layer-list" class="layer-list"></ol>
+        </div>
+
+        <div class="diagram-panel">
+          <div class="toolbar">
+            <button type="button" id="download-svg" disabled>Download SVG</button>
+            <button type="button" id="download-png" disabled>Download PNG</button>
+            <button type="button" id="copy-png" disabled>Copy to clipboard</button>
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite"></p>
+          <p id="error" class="error" role="alert" hidden></p>
+          <div class="diagram-frame">
+            <svg id="diagram" xmlns="http://www.w3.org/2000/svg" role="img"
+                 aria-label="LED material stack diagram"></svg>
+          </div>
+          <p id="totals" class="totals"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# Only the manifests and locks are needed to build the image.
+*
+!pyproject.toml
+!uv.lock

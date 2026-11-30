@@ -1,0 +1,32 @@
+# Run through the Makefile, which sets COMPOSE_PROJECT_NAME, HOST_UID,
+# HOST_GID and APP_PORT.
+services:
+  app:
+    build:
+      context: .
+      target: app
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      PYTHONPATH: /work/src
+      PYTHONDONTWRITEBYTECODE: "1"
+      RUFF_NO_CACHE: "true"
+    volumes:
+      - ..:/work
+    working_dir: /work
+    ports:
+      # Published on the loopback interface only.
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+
+  lock:
+    build:
+      context: .
+      target: uv-tool
+    profiles: ["tools"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+    volumes:
+      - .:/work/docker
+    working_dir: /work/docker
+    command: ["uv", "lock"]
