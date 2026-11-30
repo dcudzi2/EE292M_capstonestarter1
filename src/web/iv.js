@@ -17,14 +17,19 @@
     current: "#2f6db5", g: "#e07b00", n: "#7b3fb5", fit: "#c62828", band: "rgba(198, 40, 40, 0.10)",
   };
   const FIT_DELAY_MS = 400;
-  const N_AXIS_RANGE = [0, 15]; // the ideality plot opens at 0–15; zoom to see more
+  const N_AXIS_DEFAULT = [0, 15]; // the ideality plot opens at 0–15 unless changed
 
   let curve = null;      // last successful response
   let file = null;       // last chosen file, re-sent when an option changes
   let fitRange = null;   // [lower, upper] in volts, or null
+  let nRange = [...N_AXIS_DEFAULT]; // last valid y-limits of the ideality plot
+  // The temperature box the user edited last; it is sent as typed, and the backend's
+  // response fills the other box (the page itself does no unit conversion).
+  let temperature = null; // { field: "temperature_c" | "temperature_k", value: string } or null
   let requestSeq = 0;
   let typingTimer = null;
   let nTypingTimer = null;
+  let tempTypingTimer = null;
 
   const isLog = () => document.querySelector('input[name="iv-scale"]:checked').value === "log";
   const show = (id, visible) => { $(id).hidden = !visible; };
@@ -43,6 +48,7 @@
     }
     const nStart = $("iv-n-min").value;
     if (nStart !== "") form.append("ideality_min_v", nStart); // empty: the backend's 2 V
+    if (temperature) form.append(temperature.field, temperature.value);
     try {
       const response = await fetch("/api/iv/curve", { method: "POST", body: form });
       let body = null;
@@ -50,8 +56,12 @@
       if (seq !== requestSeq) return; // a newer request is on its way
       if (!response.ok) {
         const message = body && typeof body.detail === "string" ? body.detail : `HTTP ${response.status}`;
-        // A rejected fit region keeps the plot; any other failure clears it.
-        if (curve && fitRange && response.status === 422 && curve.filename === file.name) {
+        // A rejected option keeps the current plot; any other failure clears it.
+        const sameFile = curve && response.status === 422 && curve.filename === file.name;
+        if (sameFile && temperature && /temperature/i.test(message)) {
+          $("iv-temp-error").textContent = message;
+          show("iv-temp-error", true);
+        } else if (sameFile && fitRange) {
           showFitProblem(message);
         } else {
           showError(message);
@@ -59,6 +69,8 @@
         return;
       }
       curve = body;
+      show("iv-temp-error", false);
+      fillTemperature();
       draw();
     } catch (error) {
       if (seq === requestSeq) showError(error.message);
@@ -69,6 +81,35 @@
 
   function formatVolts(v) {
     return Number(v.toFixed(3)).toString();
+  }
+
+  // Show the temperature the backend used in both boxes; while typing, the box being
+  // typed in is left alone unless `all` is set.
+  function fillTemperature(all = false) {
+    const boxes = { "iv-temp-c": curve.temperature_c, "iv-temp-k": curve.temperature_k };
+    for (const [id, value] of Object.entries(boxes)) {
+      if (all || document.activeElement !== $(id)) {
+        $(id).value = Number(value.toFixed(2)).toString();
+      }
+    }
+  }
+
+  // The y-limits are a display setting: invalid input keeps the last valid range.
+  function readNRange() {
+    const low = $("iv-n-ymin").value;
+    const high = $("iv-n-ymax").value;
+    const lower = Number(low);
+    const upper = Number(high);
+    let problem = null;
+    if (low === "" || high === "" || !Number.isFinite(lower) || !Number.isFinite(upper)) {
+      problem = "Enter numbers for both y-limits.";
+    } else if (lower >= upper) {
+      problem = "y min must be below y max.";
+    } else {
+      nRange = [lower, upper];
+    }
+    $("iv-n-ylim-error").textContent = problem ?? "";
+    show("iv-n-ylim-error", Boolean(problem));
   }
 
   function showFitProblem(message) {
@@ -241,14 +282,14 @@
   function drawIdeality() {
     if (!curve) return;
     const layout = {
-      title: { text: `Ideality factor n (${(curve.temperature_k - 273.15).toFixed(0)} °C)` },
+      title: { text: `Ideality factor n (T = ${Number(curve.temperature_c.toFixed(2))} °C)` },
       uirevision: curve.filename,
       // Shared voltage axis: always the I-V plot's current range (see syncVoltage).
       xaxis: {
         title: { text: "Voltage (V)" }, type: "linear", zeroline: true,
         range: [...plot._fullLayout.xaxis.range], autorange: false,
       },
-      yaxis: { title: { text: "n" }, type: "linear", range: N_AXIS_RANGE },
+      yaxis: { title: { text: "n" }, type: "linear", range: [...nRange] },
       hovermode: "closest",
       dragmode: "zoom",
       showlegend: false,
@@ -336,6 +377,33 @@
     clearTimeout(nTypingTimer);
     nTypingTimer = setTimeout(request, FIT_DELAY_MS);
   });
+  for (const id of ["iv-n-ymin", "iv-n-ymax"]) {
+    // Display only: redraw the ideality plot, no request needed.
+    $(id).addEventListener("input", () => {
+      readNRange();
+      if (curve && window.Plotly) drawIdeality();
+    });
+  }
+  for (const [id, field] of [["iv-temp-c", "temperature_c"], ["iv-temp-k", "temperature_k"]]) {
+    $(id).addEventListener("input", (event) => {
+      clearTimeout(tempTypingTimer);
+      const value = event.target.value;
+      if (value === "") return; // wait for a number
+      temperature = { field, value };
+      tempTypingTimer = setTimeout(request, FIT_DELAY_MS);
+    });
+    // Leaving a box after a rejected entry goes back to the last accepted temperature,
+    // so both boxes agree and later requests are not refused again.
+    $(id).addEventListener("blur", () => {
+      setTimeout(() => {
+        if (!curve || $("iv-temp-error").hidden) return;
+        clearTimeout(tempTypingTimer);
+        temperature = { field: "temperature_k", value: String(curve.temperature_k) };
+        show("iv-temp-error", false);
+        fillTemperature(true);
+      }, 0);
+    });
+  }
   $("iv-fit-clear").addEventListener("click", () => {
     fitRange = null;
     request();

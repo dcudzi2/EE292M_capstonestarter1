@@ -104,7 +104,7 @@
             </fieldset>
             <p id="iv-fit-stats" class="iv-note" hidden></p>
             <fieldset class="iv-options" id="iv-n-controls" disabled>
-              <legend>Ideality factor (22 °C)</legend>
+              <legend>Ideality factor</legend>
               <div class="fit-row">
                 <label>Start at <input type="number" id="iv-n-min" step="any" inputmode="decimal"
                                        value="2" aria-label="Ideality factor start voltage in volts">
@@ -112,6 +112,21 @@
               </div>
               <p class="iv-note iv-small-warning">Calculating ideality factor at very low forward
                 voltages below threshold may result in unrealistic results.</p>
+              <div class="fit-row">
+                <label>y min <input type="number" id="iv-n-ymin" step="any" inputmode="decimal"
+                                    value="0" aria-label="Ideality factor plot lower y-limit"></label>
+                <label>y max <input type="number" id="iv-n-ymax" step="any" inputmode="decimal"
+                                    value="15" aria-label="Ideality factor plot upper y-limit"></label>
+              </div>
+              <p id="iv-n-ylim-error" class="iv-note iv-small-warning" hidden></p>
+              <div class="fit-row">
+                <label>T = <input type="number" id="iv-temp-c" step="any" inputmode="decimal"
+                                  value="22" aria-label="Temperature in degrees Celsius"> °C</label>
+                <label>= <input type="number" id="iv-temp-k" step="any" inputmode="decimal"
+                                value="295.15" aria-label="Temperature in kelvin"> K</label>
+              </div>
+              <p class="iv-note">Temperature for n, 200–500 K.</p>
+              <p id="iv-temp-error" class="vt-warning" role="status" hidden></p>
             </fieldset>
             <fieldset class="iv-options">
               <legend>Show curves</legend>

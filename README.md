@@ -118,11 +118,16 @@ and a message says which layer and what is wrong.
   without one.
 - Tick **dI/dV (conductance g)** to overlay the conductance on its own axis on
   the right.
-- The **ideality factor** n(V) = (q/kT) · (d ln I / dV)⁻¹, at T = 22 °C
-  (295.15 K), has its own plot below the I-V curve.
-  - **Axes:** its y-axis opens at 0–15. It shares the voltage axis with the
-    I-V plot: zooming either plot zooms both, and double-clicking either
+- The **ideality factor** n(V) = (q/kT) · (d ln I / dV)⁻¹ has its own plot
+  below the I-V curve.
+  - **Axes:** its y-axis opens at 0–15; change this with **y min** and
+    **y max** in the "Ideality factor" box. It shares the voltage axis with
+    the I-V plot: zooming either plot zooms both, and double-clicking either
     resets both.
+  - **Temperature:** **T = … °C = … K**, 22 °C (295.15 K) by default, between
+    200 K and 500 K. Edit either box and the other updates, with the value
+    returned by the app. An entry outside the range is explained, and leaving
+    the box puts back the last accepted temperature.
   - **Start voltage:** n is plotted from **Start at … V** in the "Ideality
     factor" box on the right, 2 V by default. Below threshold, noise and
     leakage make n meaningless, as the note under the box warns.
@@ -142,8 +147,8 @@ make iv FILE=data/local/sweep.csv FIT=4.0:4.3
 ```
 
 This prints the maximum dI/dV, the minimum ideality factor from 2 V up (or
-from `NMIN=…` volts) and, with `FIT=lower:upper` (volts), the fit's slope, R²
-and V_T.
+from `NMIN=…` volts) at 22 °C (or `TEMP_C=…` °C) and, with `FIT=lower:upper`
+(volts), the fit's slope, R² and V_T.
 
 **Your data stays on your computer.** The file goes only from your browser to
 the app at `127.0.0.1`. It is read in memory and not saved, and the page loads

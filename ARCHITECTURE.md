@@ -30,8 +30,12 @@ curve plotter** (tab "I-V Curves", `#iv`).
   memory and never stored, although Starlette spools uploads over 1 MB to the
   container's temporary storage for the duration of the request.
   The same pipeline computes dI/dV (`conductance()`) and the ideality factor
-  n(V) = (q/kT)·(d ln I/dV)⁻¹ (`ideality_factor()`). It uses exact SI q and k
-  and T = 22 °C = 295.15 K, which is fixed. Both use one differencing routine
+  n(V) = (q/kT)·(d ln I/dV)⁻¹ (`ideality_factor()`). It uses exact SI q and k.
+  T comes from the `temperature_c` or `temperature_k` form field (not both,
+  finite, 200–500 K, default 22 °C = 295.15 K). `resolve_temperature_k()`
+  converts and checks it, and the response returns both `temperature_k` and
+  `temperature_c`, so the page's linked °C/K boxes are filled by the backend
+  rather than converted in the browser. Both use one differencing routine
   (`_derivative()`), whose stencils skip missing points. For n, the missing
   points are where I ≤ 0; neighbours of those, and points where d ln I/dV ≤ 0,
   give null. n is also null below the `ideality_min_v` form field (finite
@@ -64,7 +68,9 @@ curve plotter** (tab "I-V Curves", `#iv`).
   - linear or log y, linear x, and hover readout of V and I
   - an optional dI/dV trace on its own right-hand axis
   - a second Plotly plot below, `#iv-n-plot`, for the ideality factor. Its
-    y-axis opens at 0–15, and its start voltage is set in the side panel.
+    y-axis opens at 0–15, or at the y min / y max typed in the side panel
+    (a display setting, checked and applied in the page). The start voltage
+    and temperature are also set there; a refused temperature keeps the plot.
     It shares the voltage axis with the I-V plot: it is always drawn with the
     I-V plot's x range, and `plotly_relayout` on either plot copies an x zoom
     or reset to the other. A reset on the n plot means the I-V plot's full
@@ -80,11 +86,11 @@ curve plotter** (tab "I-V Curves", `#iv`).
   the V_T box always shows the backend's label. Changing the region or
   smoothing re-sends the file (typed limits after a 0.4 s pause). Plotly's
   modebar adds zoom, pan and PNG download.
-- `make iv FILE=… [FIT=lower:upper] [NMIN=volts]` runs the same pipeline on
-  one file (`app/iv_report.py`) and prints the maximum dI/dV, the minimum n
-  from the start voltage and, given a region, the fit and V_T. Measurement
-  files for this go in `data/local/`, which git
-  ignores.
+- `make iv FILE=… [FIT=lower:upper] [NMIN=volts] [TEMP_C=celsius]` runs the
+  same pipeline on one file (`app/iv_report.py`) and prints the maximum
+  dI/dV, the minimum n from the start voltage at that temperature and, given
+  a region, the fit and V_T. Measurement files for this go in `data/local/`,
+  which git ignores.
 - `POST /api/stack/layout` takes a stack (layers listed bottom first:
   exactly one substrate, then films and multiple-quantum-well regions) and
   returns the drawing: blocks top to bottom in diagram units, thickness
@@ -218,8 +224,9 @@ While developing:
   stop it again.
 - `logs` and `shell`: follow the app's output; open a shell inside the
   container.
-- `iv FILE=path.csv [FIT=lower:upper] [NMIN=volts]`: print one file's maximum
-  dI/dV, minimum ideality factor and, given a fit region, its linear fit and V_T.
+- `iv FILE=path.csv [FIT=lower:upper] [NMIN=volts] [TEMP_C=celsius]`: print
+  one file's maximum dI/dV, minimum ideality factor and, given a fit region,
+  its linear fit and V_T.
 
 Only when dependencies change:
 

@@ -100,6 +100,8 @@ def test_page_has_tabs_for_each_view():
     assert 'id="iv-n-plot"' in html
     assert 'id="iv-n-min"' in html
     assert "may result in unrealistic results" in html
+    for box in ("iv-n-ymin", "iv-n-ymax", "iv-temp-c", "iv-temp-k"):
+        assert f'id="{box}"' in html
     assert client.get("/tabs.js").status_code == 200
     assert client.get("/iv.js").status_code == 200
 
