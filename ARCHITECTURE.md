@@ -11,20 +11,23 @@ The first tool is built: the **LED material stack visualizer**.
 - `POST /api/stack/layout` takes a stack (layers listed bottom first:
   exactly one substrate, then films and multiple-quantum-well regions) and
   returns the drawing: blocks top to bottom in diagram units, thickness
-  labels in each layer's own unit (nm or µm), MQW group brackets, total
-  epitaxial and total thicknesses, and fill and text colours (the material
-  default unless the layer has a custom colour). Entry point:
-  `pipeline.layout_stack()`.
+  labels in each layer's own unit (nm or µm), dopant labels for n/p films
+  (concentration in cm⁻³, formatted like 2×10¹⁹ cm⁻³), MQW group brackets,
+  total epitaxial and total thicknesses, and fill and text colours (the
+  material default unless the layer has a custom colour). Material "other"
+  carries a custom name. Entry point: `pipeline.layout_stack()`.
 - `GET /api/presets` returns the material menus and the default stack (a blue
   InGaN/GaN LED on sapphire). Entry point: `pipeline.presets()`.
 - The page (`src/web/`) edits the stack (titles, materials, compositions,
   doping, thicknesses, colours; add, delete, ▲/▼ reorder), posts it on every
   change and draws the returned layout as SVG. It exports SVG and PNG and
-  copies PNG to the clipboard. It uses no frontend libraries.
+  copies PNG to the clipboard. The "Show layer outlines" switch is drawing
+  style only, so it stays on the page. It uses no frontend libraries.
 - The diagram is not to scale on purpose. Film height grows with
   log10(thickness), clamped to 40–90 units. The substrate has a fixed height
-  and a break mark. MQW wells and barriers are thin fixed stripes, with
-  `periods` wells and `periods + 1` barriers.
+  and a break mark. MQW wells and barriers are thin fixed stripes:
+  `periods` wells, a barrier between each pair, and optional top and bottom
+  cap barriers (both on by default).
 - Validation lives in `models.py`. Every 422 reaches the page as one plain
   message (for example "Layer 3 from the bottom, film.thickness: …"), and the
   page clears the diagram when it shows one.

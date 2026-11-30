@@ -101,6 +101,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 label.field { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
 label.field.inline { display: flex; align-items: center; gap: 6px; }
+.cap-row { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+.outline-toggle { margin-top: 10px; color: var(--ink); font-size: 13px; }
 
 input, select {
   font: inherit;

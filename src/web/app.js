@@ -18,6 +18,7 @@ const state = {
   presets: null,   // GET /api/presets
   layers: [],      // bottom (substrate) first
   layout: null,    // last successful layout
+  outlines: true,  // draw a black outline around each box
   requestSeq: 0,
   nextId: 1,
 };
@@ -179,10 +180,10 @@ function drawDiagram(layout) {
   const right = x + layout.width;
   for (const block of layout.blocks) {
     const y = MARGIN + block.y;
-    svg.append(svgEl("rect", {
-      x, y, width: layout.width, height: block.height,
-      fill: block.fill, stroke: "#333333", "stroke-width": block.labelled ? 1 : 0.5,
-    }));
+    const outline = state.outlines
+      ? { stroke: "#333333", "stroke-width": block.labelled ? 1 : 0.5 }
+      : { stroke: "none" };
+    svg.append(svgEl("rect", { x, y, width: layout.width, height: block.height, fill: block.fill, ...outline }));
     if (block.role === "substrate") drawSubstrateBreak(svg, x, y, layout.width, block.height);
     if (!block.labelled) continue;
 
@@ -207,11 +208,20 @@ function drawDiagram(layout) {
     svg.append(svgEl("line", {
       x1: right, y1: cy, x2: right + 12, y2: cy, stroke: "#333333", "stroke-width": 1,
     }));
+    const doped = Boolean(block.doping_label);
     const label = svgEl("text", {
-      x: right + 16, y: cy, "dominant-baseline": "middle", "font-size": 13, fill: "#111111",
+      x: right + 16, y: doped ? cy - 7 : cy, "dominant-baseline": "middle", "font-size": 13,
+      fill: "#111111",
     });
     label.textContent = block.thickness_label;
     svg.append(label);
+    if (doped) {
+      const dopant = svgEl("text", {
+        x: right + 16, y: cy + 8, "dominant-baseline": "middle", "font-size": 12, fill: "#444444",
+      });
+      dopant.textContent = block.doping_label;
+      svg.append(dopant);
+    }
   }
 
   for (const group of layout.groups) {
@@ -222,7 +232,8 @@ function drawDiagram(layout) {
       d: `M ${right + 2} ${y0} H ${bx} V ${y1} H ${right + 2} M ${bx} ${(y0 + y1) / 2} H ${bx + 6}`,
       fill: "none", stroke: "#333333", "stroke-width": 1,
     }));
-    const cy = (y0 + y1) / 2;
+    const doped = Boolean(group.doping_label);
+    const cy = (y0 + y1) / 2 - (doped ? 7 : 0);
     const title = svgEl("text", {
       x: bx + 10, y: cy - 8, "dominant-baseline": "middle", "font-size": 13, fill: "#111111",
     });
@@ -236,6 +247,13 @@ function drawDiagram(layout) {
     });
     thickness.textContent = group.thickness_label;
     svg.append(thickness);
+    if (doped) {
+      const dopant = svgEl("text", {
+        x: bx + 10, y: cy + 24, "dominant-baseline": "middle", "font-size": 12, fill: "#444444",
+      });
+      dopant.textContent = group.doping_label;
+      svg.append(dopant);
+    }
   }
 }
 
@@ -296,7 +314,10 @@ async function copyPng() {
 // --- editing the stack ----------------------------------------------------------
 
 function defaultFilm(material = "GaN", thickness = 100) {
-  return { material, composition: null, doping: "none", thickness, unit: "nm", color: null };
+  return {
+    material, custom_material: null, composition: null, doping: "none",
+    dopant: null, concentration: null, thickness, unit: "nm", color: null,
+  };
 }
 
 function addFilm() {
@@ -340,6 +361,15 @@ function numberOrNull(value) {
   return value === "" ? null : Number(value);
 }
 
+// A dopant and concentration only belong to n- or p-type films.
+function setDoping(film, doping) {
+  film.doping = doping;
+  if (doping !== "n" && doping !== "p") {
+    film.dopant = null;
+    film.concentration = null;
+  }
+}
+
 function filmEditor(film, { substrate, layerId, role }) {
   const info = materialInfo(film.material);
   const materials = state.presets.materials.filter((m) => !substrate || m.substrate);
@@ -350,12 +380,23 @@ function filmEditor(film, { substrate, layerId, role }) {
       film.material = e.target.value;
       const next = materialInfo(film.material);
       film.composition = next.composition_element ? (film.composition ?? 0.15) : null;
-      if (!next.dopable) film.doping = "none";
+      film.custom_material = film.material === "other" ? (film.custom_material ?? "") : null;
+      if (!next.dopable) setDoping(film, "none");
       changed(true);
     },
   }, materials.map((m) => el("option", { value: m.value, text: m.label, selected: m.value === film.material })));
 
   const fields = [el("label", { class: "field" }, ["Material", material])];
+
+  if (film.material === "other") {
+    fields.push(el("label", { class: "field" }, [
+      "Material name",
+      el("input", {
+        type: "text", maxlength: 40, value: film.custom_material ?? "", placeholder: "e.g. Ni/Au",
+        oninput: (e) => { film.custom_material = e.target.value; changed(false); },
+      }),
+    ]));
+  }
 
   if (info.composition_element) {
     fields.push(el("label", { class: "field" }, [
@@ -371,11 +412,32 @@ function filmEditor(film, { substrate, layerId, role }) {
     fields.push(el("label", { class: "field" }, [
       "Doping",
       el("select", {
-        onchange: (e) => { film.doping = e.target.value; changed(false); },
+        onchange: (e) => { setDoping(film, e.target.value); changed(true); },
       }, state.presets.dopings.map((d) => el("option", {
         value: d, text: d === "none" ? "none" : `${d}-type`.replace("u-type", "unintentional (u)"),
         selected: d === film.doping,
       }))),
+    ]));
+  }
+
+  if (film.doping === "n" || film.doping === "p") {
+    fields.push(el("label", { class: "field" }, [
+      "Dopant",
+      el("input", {
+        type: "text", maxlength: 10, value: film.dopant ?? "",
+        placeholder: film.doping === "p" ? "e.g. Mg" : "e.g. Si",
+        oninput: (e) => { film.dopant = e.target.value.trim() || null; changed(false); },
+      }),
+    ]));
+    fields.push(el("label", { class: "field" }, [
+      "Concentration (cm⁻³)",
+      el("input", {
+        type: "number", min: 1e14, max: 1e22, step: "any",
+        // Show what was typed in e-notation (2e19), not 20000000000000000000.
+        value: film.concentration == null ? "" : film.concentration.toExponential().replace("e+", "e"),
+        placeholder: "e.g. 2e19",
+        oninput: (e) => { film.concentration = numberOrNull(e.target.value); changed(false); },
+      }),
     ]));
   }
 
@@ -450,8 +512,19 @@ function layerCard(layer, index) {
     ]));
     body.push(el("div", { class: "sub-heading", text: "Well" }));
     body.push(filmEditor(layer.well, { substrate: false, layerId: layer.id, role: "well" }));
-    body.push(el("div", { class: "sub-heading", text: "Barrier (one more than the wells)" }));
+    body.push(el("div", { class: "sub-heading", text: "Barrier (between wells, and caps)" }));
     body.push(filmEditor(layer.barrier, { substrate: false, layerId: layer.id, role: "barrier" }));
+    const capBox = (key, text) => el("label", { class: "field inline" }, [
+      el("input", {
+        type: "checkbox", checked: layer[key] !== false,
+        onchange: (e) => { layer[key] = e.target.checked; changed(false); },
+      }),
+      text,
+    ]);
+    body.push(el("div", { class: "cap-row" }, [
+      capBox("top_barrier", "Top barrier cap"),
+      capBox("bottom_barrier", "Bottom barrier cap"),
+    ]));
   } else {
     body.push(filmEditor(layer.film, { substrate: isSubstrate, layerId: layer.id, role: layer.kind }));
   }
@@ -490,6 +563,10 @@ async function init() {
     try { download(await pngBlob(), "led-stack.png"); } catch (error) { setStatus(error.message); }
   });
   $("copy-png").addEventListener("click", copyPng);
+  $("show-outlines").addEventListener("change", (e) => {
+    state.outlines = e.target.checked;
+    if (state.layout) drawDiagram(state.layout);
+  });
 
   try {
     state.presets = await fetchJson("/api/presets");

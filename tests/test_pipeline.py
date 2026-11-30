@@ -285,3 +285,10 @@ def test_default_stack_names_its_dopants():
     assert layers["ncontact"].film.dopant == "Si"
     assert layers["ebl"].film.dopant == "Mg"
     assert layers["pcontact"].film.dopant == "Mg"
+
+
+def test_other_material_can_be_doped():
+    f = film("other", custom_material="AlInN", doping="p", dopant="Mg")
+    block = pipeline.layout_stack(stack({"kind": "film", "id": "m", "film": f})).blocks[0]
+    assert pipeline.plain_text(block.formula) == "p-AlInN"
+    assert block.doping_label == "Mg"

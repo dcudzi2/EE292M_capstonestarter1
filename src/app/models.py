@@ -60,7 +60,15 @@ class Doping(StrEnum):
 # Ternary alloys need a composition x; the value is the fraction of this element.
 COMPOSITION_ELEMENT: dict[Material, str] = {Material.INGAN: "In", Material.ALGAN: "Al"}
 DOPABLE: frozenset[Material] = frozenset(
-    {Material.GAN, Material.ALN, Material.INGAN, Material.ALGAN, Material.SI, Material.SIC}
+    {
+        Material.GAN,
+        Material.ALN,
+        Material.INGAN,
+        Material.ALGAN,
+        Material.SI,
+        Material.SIC,
+        Material.OTHER,  # a custom material may be a doped semiconductor
+    }
 )
 SUBSTRATE_MATERIALS: frozenset[Material] = frozenset(
     {Material.SAPPHIRE, Material.SI, Material.SIC, Material.GAN, Material.ALN}

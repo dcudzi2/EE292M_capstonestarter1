@@ -49,17 +49,26 @@ then open `http://127.0.0.1:<that port>`.
 - For each layer pick the **material**, the **composition** (In fraction x for
   InGaN, Al fraction x for AlGaN), the **doping** and the **thickness** in nm
   or µm. Type any **title** you like in the box at the top of each layer.
+- Choose **Other** as the material to type your own material name (for
+  example Ni/Au or AlInN).
+- For **n-type** or **p-type** layers, a **Dopant** box (for example Si or Mg)
+  and a **Concentration** box in cm⁻³ (type `2e19` for 2×10¹⁹) appear. Both
+  are optional; whatever you fill in is shown under the layer's thickness on
+  the diagram.
 - **+ Add layer** adds a film on top; **+ Add quantum wells** adds a
-  multiple-quantum-well region (set the number of wells, and the well and
-  barrier materials and thicknesses; there is one more barrier than wells).
+  multiple-quantum-well region: set the number of wells, the well and
+  barrier materials and thicknesses, and whether there is a **top** and/or
+  **bottom barrier cap** (barriers between wells are always there).
 - **▲ / ▼** move a layer up or down; **✕** deletes it.
 - Colours follow the material automatically; pick any **colour** to override
   it, and **Auto** to go back to the default.
 - The diagram updates as you type. It is **not to scale**: thicker layers are
   drawn somewhat taller, and every thickness is labelled beside the stack. The
   total thickness is shown below.
+- Untick **Show layer outlines** to draw the boxes without black borders.
 - **Download SVG** (editable in PowerPoint/Illustrator/Inkscape), **Download
   PNG** (high resolution) or **Copy to clipboard** and paste into your slides.
+  Exports look exactly like the diagram on screen.
 
 If an input is invalid (for example a thickness of 0) the diagram is cleared
 and a message says which layer and what is wrong.
