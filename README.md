@@ -1,4 +1,94 @@
-# EE292M_3a_HWcapstone plan
+# GaN LED stack visualizer
+
+A small web app for semiconductor researchers working on GaN LEDs. Its first
+tool draws an LED **material stack** (substrate, buffer, quantum wells,
+electron blocking layer, contacts, any custom layers) as a clean diagram you
+can drop straight into a presentation, instead of aligning rectangles by hand
+in PowerPoint.
+
+Everything runs inside a Docker container. Nothing is installed on your
+computer except Docker, Make and git.
+
+## What you need
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (running)
+- GNU Make (`make --version` should print something)
+- git
+
+## Open the web app on your computer
+
+1. Open a terminal (PowerShell on Windows, Terminal on macOS) in this folder.
+2. Build the app (the first time takes a minute or two while Docker downloads
+   Python):
+
+   ```
+   make build
+   ```
+
+3. Start it:
+
+   ```
+   make up
+   ```
+
+4. Open **<http://127.0.0.1:8000>** in your web browser (Chrome, Edge,
+   Firefox or Safari). It is only reachable from your own computer.
+5. When you are done, stop it:
+
+   ```
+   make down
+   ```
+
+To use a different port, copy `.env.example` to `.env` and change `APP_PORT`;
+then open `http://127.0.0.1:<that port>`.
+
+## Using the stack tool
+
+- The **left panel** lists the layers top to bottom, as they are drawn. The
+  substrate is always at the bottom.
+- For each layer pick the **material**, the **composition** (In fraction x for
+  InGaN, Al fraction x for AlGaN), the **doping** and the **thickness** in nm
+  or µm. Type any **title** you like in the box at the top of each layer.
+- **+ Add layer** adds a film on top; **+ Add quantum wells** adds a
+  multiple-quantum-well region (set the number of wells, and the well and
+  barrier materials and thicknesses; there is one more barrier than wells).
+- **▲ / ▼** move a layer up or down; **✕** deletes it.
+- Colours follow the material automatically; pick any **colour** to override
+  it, and **Auto** to go back to the default.
+- The diagram updates as you type. It is **not to scale**: thicker layers are
+  drawn somewhat taller, and every thickness is labelled beside the stack. The
+  total thickness is shown below.
+- **Download SVG** (editable in PowerPoint/Illustrator/Inkscape), **Download
+  PNG** (high resolution) or **Copy to clipboard** and paste into your slides.
+
+If an input is invalid (for example a thickness of 0) the diagram is cleared
+and a message says which layer and what is wrong.
+
+## Commands
+
+`make help` lists every target. The everyday ones:
+
+| Command        | What it does                                         |
+|----------------|------------------------------------------------------|
+| `make build`   | Build the container image with everything installed  |
+| `make up`      | Start the app at <http://127.0.0.1:8000>             |
+| `make down`    | Stop the app                                         |
+| `make verify`  | Lint, run the tests and a smoke test: the quality gate |
+| `make clean`   | Remove this project's containers and images          |
+
+While developing: `make test`, `make lint`, `make fmt`, `make smoke`,
+`make logs`, `make shell`. After changing dependencies in
+`docker/pyproject.toml`: `make lock`, then commit both files.
+
+The API contract is at <http://127.0.0.1:8000/docs> while the app is running.
+How the project is built is described in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Planned
+
+The I-V curve analysis tools described in [PROMPT.md](PROMPT.md) are not built
+yet.
+
+## Capstone plan
 
 Why this is worth doing:
 I-V curve analysis is crucial for determining LED characteristics. This data extraction could be done manually but is cumbersome and time consuming for me. It must be done faster so that I can gain insights on my devices sooner.

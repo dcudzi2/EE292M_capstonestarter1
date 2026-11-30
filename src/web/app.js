@@ -10,7 +10,7 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 const FONT = "Arial, Helvetica, sans-serif";
 const MARGIN = 20;          // around the stack, in diagram units
-const LABEL_SPACE = 320;    // room for thickness labels right of the stack
+const LABEL_SPACE = 250;   // room for thickness labels right of the stack
 const PNG_SCALE = 3;        // export resolution multiplier
 const LAYOUT_DELAY_MS = 200;
 

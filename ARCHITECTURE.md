@@ -6,14 +6,45 @@ changes. The rules that apply to every task are in AGENTS.md.
 
 ## Current state
 
-Nothing is built yet. The repository holds only its standing documents
-(README.md, AGENTS.md, CLAUDE.md, PROMPT.md and this file) and a
-`.gitignore`. There is no container, no Makefile and no code.
+The first tool is built: the **LED material stack visualizer**.
 
-Everything else in this file is the specification to build from: the
-container, the Makefile and its targets, the backend and the page. When the
-first build lands, replace this section with what actually exists, and keep
-it true from then on.
+- `POST /api/stack/layout` takes a stack (layers listed bottom first:
+  exactly one substrate, then films and multiple-quantum-well regions) and
+  returns the drawing: blocks top to bottom in diagram units, thickness
+  labels in each layer's own unit (nm or µm), MQW group brackets, total
+  epitaxial and total thicknesses, and fill and text colours (the material
+  default unless the layer has a custom colour). Entry point:
+  `pipeline.layout_stack()`.
+- `GET /api/presets` returns the material menus and the default stack (a blue
+  InGaN/GaN LED on sapphire). Entry point: `pipeline.presets()`.
+- The page (`src/web/`) edits the stack (titles, materials, compositions,
+  doping, thicknesses, colours; add, delete, ▲/▼ reorder), posts it on every
+  change and draws the returned layout as SVG. It exports SVG and PNG and
+  copies PNG to the clipboard. It uses no frontend libraries.
+- The diagram is not to scale on purpose. Film height grows with
+  log10(thickness), clamped to 40–90 units. The substrate has a fixed height
+  and a break mark. MQW wells and barriers are thin fixed stripes, with
+  `periods` wells and `periods + 1` barriers.
+- Validation lives in `models.py`. Every 422 reaches the page as one plain
+  message (for example "Layer 3 from the bottom, film.thickness: …"), and the
+  page clears the diagram when it shows one.
+- Every response carries a strict Content-Security-Policy (only `/docs` is
+  exempt, because it needs inline scripts).
+
+Not built yet: the I-V curve tools described in PROMPT.md.
+
+### Departures from the specification below
+
+- **Two Dockerfile stages, not four.** The page uses no frontend libraries,
+  so there is no Node tool stage, no frontend install stage, no
+  `package.json` and no `/vendor/` route. Add them, as specified, when the
+  first library (for example Plotly for I-V curves) is needed.
+- **Windows Make.** The Makefile works under both sh and cmd.exe (GnuWin32
+  Make from PowerShell). On Windows it runs the container as UID/GID 1000,
+  because `id` is not available and Docker Desktop maps file ownership itself.
+- **No cache files in the repository.** `PYTHONDONTWRITEBYTECODE`,
+  `RUFF_NO_CACHE` and pytest's `-p no:cacheprovider` keep caches out, so
+  `make clean` only has to remove containers and images.
 
 ## Stack
 
@@ -35,11 +66,11 @@ docker/              everything that builds the development container, and
   compose.yaml
   pyproject.toml     Python dependencies; name, version,
   uv.lock            requires-python = ">=3.14,<3.15"
-  package.json       frontend libraries
+  package.json       frontend libraries (not yet: none are used)
   package-lock.json
 src/app/             the backend: api.py (routes only), pipeline.py, models.py
 src/web/             the page: index.html, app.js, styles.css
-tests/               pytest
+tests/               pytest; smoke.py is run by `make smoke`, not by pytest
 docs/                decisions worth remembering, one short file each
 data/                only when the project has data: raw/ is never modified,
                      processed/ is gitignored
