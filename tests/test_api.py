@@ -89,8 +89,11 @@ def test_page_has_tabs_for_each_view():
     assert "<title>Capstone - GaN LEDs</title>" in html
     assert 'role="tablist"' in html
     assert 'id="tab-stack"' in html
-    assert 'id="tab-test"' in html
+    assert 'id="tab-iv"' in html
     assert 'id="panel-stack"' in html
-    assert 'id="panel-test"' in html
-    assert ">Test<" in html
+    assert 'id="panel-iv"' in html
+    assert ">I-V Curves<" in html
+    assert 'accept=".csv"' in html
+    assert 'src="/vendor/plotly-basic.min.js"' in html
     assert client.get("/tabs.js").status_code == 200
+    assert client.get("/iv.js").status_code == 200

@@ -1,15 +1,20 @@
-"""Stack layout pipeline: turn a validated stack into a drawable, labelled layout.
+"""Pipelines: LED stack layout and I-V curve reading.
 
 Entry points (one per endpoint):
     presets()      -> GET  /api/presets
     layout_stack() -> POST /api/stack/layout
+    iv_curve()     -> POST /api/iv/curve
 
-The diagram is deliberately not to scale. Film heights grow with the logarithm
-of thickness so a 3 nm layer and a 3 um layer are both readable; the substrate
-has a fixed height and is drawn with a break mark by the page.
+The stack diagram is deliberately not to scale. Film heights grow with the
+logarithm of thickness so a 3 nm layer and a 3 um layer are both readable; the
+substrate has a fixed height and is drawn with a break mark by the page.
 """
 
+import csv
+import io
 import math
+import re
+from pathlib import PurePosixPath
 
 from app.models import (
     COMPOSITION_ELEMENT,
@@ -22,6 +27,7 @@ from app.models import (
     Film,
     FilmLayer,
     Group,
+    IVCurve,
     LengthUnit,
     Material,
     MaterialInfo,
@@ -377,4 +383,117 @@ def presets() -> Presets:
         units=list(LengthUnit),
         max_periods=MAX_PERIODS,
         default_stack=default_stack(),
+    )
+
+
+# --- I-V curves -----------------------------------------------------------------
+
+MAX_CSV_BYTES = 10 * 1024 * 1024
+VOLTAGE_COLUMN = "V1"
+CURRENT_COLUMN = "I1"
+# A number followed by "um", e.g. "100um", "2.5 um", "25UM"; not preceded by a digit or dot.
+DIAMETER_PATTERN = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*um", re.IGNORECASE)
+
+
+class IVFileError(ValueError):
+    """An uploaded file that is not a readable I-V CSV; the message is shown to the user."""
+
+    def __init__(self, message: str, status_code: int = 422) -> None:
+        """Store the user-facing message and the HTTP status to report it with."""
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def led_diameter_um(filename: str) -> float | None:
+    """The LED diameter written in a filename as '<number>um', in µm, or None."""
+    match = DIAMETER_PATTERN.search(filename)
+    return float(match.group(1)) if match else None
+
+
+def _decode(content: bytes) -> str:
+    if b"\x00" in content:
+        raise IVFileError("The file is not a text CSV.")
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return content.decode("cp1252")  # instrument PCs often save Windows-1252 text
+    except UnicodeDecodeError as error:
+        raise IVFileError("The file is not a text CSV.") from error
+
+
+def _read_columns(text: str) -> tuple[list[float], list[float]]:
+    """V1 and I1 from the first DataName/DataValue block of a Keysight B1500A export."""
+    reader = csv.reader(io.StringIO(text))
+    columns: dict[str, int] | None = None
+    voltage: list[float] = []
+    current: list[float] = []
+    for row in reader:
+        if not row:
+            continue
+        tag = row[0].strip()
+        if tag == "DataName":
+            if columns is not None:
+                break  # only the first sweep in the file is plotted
+            names = [cell.strip() for cell in row[1:]]
+            for wanted in (VOLTAGE_COLUMN, CURRENT_COLUMN):
+                if wanted not in names:
+                    raise IVFileError(f"The DataName row has no {wanted} column.")
+            columns = {name: index + 1 for index, name in enumerate(names)}
+        elif tag == "DataValue" and columns is not None:
+            try:
+                v = float(row[columns[VOLTAGE_COLUMN]])
+                i = float(row[columns[CURRENT_COLUMN]])
+            except IndexError, ValueError:
+                v = i = math.nan
+            if not (math.isfinite(v) and math.isfinite(i)):
+                raise IVFileError(f"Could not read V1 and I1 on line {reader.line_num}.")
+            voltage.append(v)
+            current.append(i)
+    if columns is None:
+        raise IVFileError("No DataName row found: expected a Keysight B1500A I/V export.")
+    if not voltage:
+        raise IVFileError("The file has no data rows (no DataValue lines).")
+    return voltage, current
+
+
+def iv_curve(filename: str, content: bytes) -> IVCurve:
+    """Read one I-V sweep (V1 in volts, I1 in amps) from an uploaded CSV.
+
+    Only the V1 and I1 columns are used; R and the header are ignored. The LED
+    diameter is taken from the filename. Nothing is stored.
+
+    Args:
+        filename: The uploaded file's name; it must end in .csv.
+        content: The file's bytes, at most MAX_CSV_BYTES.
+
+    Returns:
+        The curve, with |I| (null where I is zero) for a log axis.
+
+    Raises:
+        IVFileError: The file is not a .csv, too large, not text, or not an I/V export.
+    """
+    name = PurePosixPath(filename.replace("\\", "/")).name
+    if not name.lower().endswith(".csv"):
+        raise IVFileError("Only .csv files are accepted.")
+    if len(content) > MAX_CSV_BYTES:
+        raise IVFileError("The file is larger than 10 MB.", status_code=413)
+    if not content.strip():
+        raise IVFileError("The file is empty.")
+    voltage, current = _read_columns(_decode(content))
+    diameter = led_diameter_um(name)
+    title = (
+        f"{_number(diameter, 3)} µm diameter LED"
+        if diameter is not None
+        else "LED (diameter not found)"
+    )
+    return IVCurve(
+        filename=name,
+        title=title,
+        diameter_um=diameter,
+        voltage=voltage,
+        current=current,
+        abs_current=[abs(i) if i != 0 else None for i in current],
+        points=len(voltage),
     )

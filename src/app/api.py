@@ -1,27 +1,33 @@
 """HTTP routes. Routes only: every result comes from `app.pipeline`."""
 
+import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import pipeline
-from app.models import Presets, Stack, StackLayout
+from app.models import IVCurve, Presets, Stack, StackLayout
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+# Frontend libraries are installed into the image at build time (see docker/Dockerfile).
+VENDOR_DIR = Path(os.environ.get("VENDOR_DIR", "/opt/vendor"))
 
+# Plotly injects its own <style> elements, hence 'unsafe-inline' for styles only.
+# Scripts and connections stay limited to this app.
 CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; "
-    "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'self'"
 )
 
 app = FastAPI(
-    title="GaN LED stack visualizer",
-    description="Lay out GaN LED material stacks for presentation diagrams.",
-    version="0.1.0",
+    title="Capstone - GaN LEDs",
+    description="Lay out GaN LED material stacks and plot I-V curves from CSV exports.",
+    version="0.2.0",
 )
 
 
@@ -50,6 +56,12 @@ async def validation_error(_request: Request, exc: RequestValidationError) -> JS
     return JSONResponse(status_code=422, content={"detail": detail})
 
 
+@app.exception_handler(pipeline.IVFileError)
+async def iv_file_error(_request: Request, exc: pipeline.IVFileError) -> JSONResponse:
+    """Report an unreadable upload as one plain message."""
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
 @app.middleware("http")
 async def security_headers(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -75,4 +87,15 @@ def post_layout(stack: Stack) -> StackLayout:
     return pipeline.layout_stack(stack)
 
 
+@app.post("/api/iv/curve", responses={413: {"description": "File larger than 10 MB"}})
+async def post_iv_curve(file: UploadFile) -> IVCurve:
+    """Read V1 (V) and I1 (A) from an uploaded Keysight B1500A .csv export. Nothing is kept."""
+    try:
+        content = await file.read(pipeline.MAX_CSV_BYTES + 1)
+    finally:
+        await file.close()
+    return pipeline.iv_curve(file.filename or "", content)
+
+
+app.mount("/vendor", StaticFiles(directory=VENDOR_DIR, check_dir=False), name="vendor")
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

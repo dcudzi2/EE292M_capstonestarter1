@@ -261,3 +261,17 @@ class Presets(BaseModel):
     units: list[LengthUnit]
     max_periods: int
     default_stack: Stack
+
+
+class IVCurve(BaseModel):
+    """One I-V sweep read from an uploaded CSV, ready to plot."""
+
+    filename: str
+    title: str = Field(description="Plot title, e.g. '100 µm diameter LED'.")
+    diameter_um: float | None = Field(description="LED diameter from the filename, in µm.")
+    voltage: list[float] = Field(description="V1, in volts.")
+    current: list[float] = Field(description="I1, in amps.")
+    abs_current: list[float | None] = Field(
+        description="|I1| in amps for a log axis; null where the current is exactly zero."
+    )
+    points: int
