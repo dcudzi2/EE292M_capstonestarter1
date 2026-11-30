@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, Form, Request, Response, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -92,18 +92,30 @@ def post_layout(stack: Stack) -> StackLayout:
 async def post_iv_curve(
     file: UploadFile,
     smooth: Annotated[
-        bool, Form(description="Use 5-point Savitzky-Golay derivatives (default true).")
+        bool, Form(description="Use the 5-point Savitzky-Golay dI/dV (default true).")
     ] = True,
+    fit_min: Annotated[
+        float | None, Form(allow_inf_nan=False, description="Lower limit of the linear fit, V.")
+    ] = None,
+    fit_max: Annotated[
+        float | None, Form(allow_inf_nan=False, description="Upper limit of the linear fit, V.")
+    ] = None,
 ) -> IVCurve:
-    """Read V1 (V) and I1 (A) from an uploaded B1500A .csv, with dI/dV, d²I/dV² and V_T.
+    """Read V1 (V) and I1 (A) from an uploaded B1500A .csv, with dI/dV and, given a
+    fit region, a linear fit whose x-intercept is V_T.
 
     Nothing is kept.
     """
+    if (fit_min is None) != (fit_max is None):
+        raise HTTPException(422, "Give both fit_min and fit_max, or neither.")
+    if fit_min is not None and fit_max is not None and fit_min >= fit_max:
+        raise HTTPException(422, "The lower fit limit must be below the upper fit limit.")
+    fit_range = (fit_min, fit_max) if fit_min is not None and fit_max is not None else None
     try:
         content = await file.read(pipeline.MAX_CSV_BYTES + 1)
     finally:
         await file.close()
-    return pipeline.iv_curve(file.filename or "", content, smooth)
+    return pipeline.iv_curve(file.filename or "", content, smooth, fit_range)
 
 
 app.mount("/vendor", StaticFiles(directory=VENDOR_DIR, check_dir=False), name="vendor")

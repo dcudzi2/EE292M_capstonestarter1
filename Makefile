@@ -44,7 +44,7 @@ help: ## List the targets
 	@echo   make smoke    start the app, check a real API result, stop it
 	@echo   make logs     follow the app output
 	@echo   make shell    open a shell inside the container
-	@echo   make iv FILE=data/local/sweep.csv   print the threshold voltage of one CSV
+	@echo   make iv FILE=data/local/sweep.csv FIT=3.6:4.1   print V_T of one CSV from a linear fit
 	@echo Only when dependencies change:
 	@echo   make lock     record exact versions in docker/uv.lock and docker/package-lock.json
 
@@ -87,7 +87,7 @@ shell: build
 	$(RUN) bash
 
 iv: build
-	$(RUN) python -m app.iv_report "$(FILE)"
+	$(RUN) python -m app.iv_report "$(FILE)" "$(FIT)"
 
 lock:
 	$(COMPOSE) --profile tools run --rm --build lock

@@ -263,6 +263,20 @@ class Presets(BaseModel):
     default_stack: Stack
 
 
+class LinearFit(BaseModel):
+    """A least-squares line I = slope·V + intercept over a chosen voltage region."""
+
+    v_min: float = Field(description="Lower voltage limit of the fit region, in V.")
+    v_max: float = Field(description="Upper voltage limit of the fit region, in V.")
+    points: int = Field(description="Measured points inside the region (limits included).")
+    slope: float = Field(description="In A/V.")
+    intercept: float = Field(description="Current at V = 0 of the fitted line, in A.")
+    r_squared: float
+    threshold_voltage: float = Field(description="V_T: the line's x-intercept, in V.")
+    line_voltage: list[float] = Field(description="Fit line to draw: from V_T to v_max, in V.")
+    line_current: list[float] = Field(description="Fit line to draw: 0 A, then I at v_max.")
+
+
 class IVCurve(BaseModel):
     """One I-V sweep read from an uploaded CSV, ready to plot."""
 
@@ -278,20 +292,15 @@ class IVCurve(BaseModel):
     conductance: list[float | None] = Field(
         description="dI/dV (conductance g) in A/V; null where it cannot be computed."
     )
-    second_derivative: list[float | None] = Field(
-        description="d²I/dV² in A/V²; null where it cannot be computed (e.g. the end points)."
-    )
-    smoothed: bool = Field(description="True if 5-point Savitzky-Golay derivatives were used.")
+    smoothed: bool = Field(description="True if the 5-point Savitzky-Golay dI/dV was used.")
     derivative_note: str | None = Field(
-        description="Why derivatives are missing or unsmoothed, if they are."
+        description="Why dI/dV is missing or unsmoothed, if it is."
     )
+    fit: LinearFit | None = Field(description="The linear fit, when a region was given.")
+    fit_error: str | None = Field(description="Why the given region gave no V_T, if it did not.")
     threshold_voltage: float | None = Field(
-        description="V_T: voltage of the first local maximum of d²I/dV² that reaches at "
-        "least 10% of its largest value; null if there is none."
+        description="V_T: x-intercept of the linear fit, in V; null without a usable fit."
     )
-    threshold_index: int | None = Field(description="Index of V_T in the arrays above.")
-    threshold_current: float | None = Field(description="I1 at V_T, in amps.")
-    threshold_label: str = Field(description="'V_T = 2.556 V' or 'V_T not found'.")
-    threshold_warning: str | None = Field(
-        description="Set when V_T is outside the expected 2-3.5 V range."
+    threshold_label: str = Field(
+        description="'V_T = 2.700 V', 'V_T not found' or 'V_T: set a fit region'."
     )

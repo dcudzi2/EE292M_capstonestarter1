@@ -31,6 +31,7 @@ from app.models import (
     Group,
     IVCurve,
     LengthUnit,
+    LinearFit,
     Material,
     MaterialInfo,
     Presets,
@@ -460,137 +461,148 @@ def _read_columns(text: str) -> tuple[list[float], list[float]]:
     return voltage, current
 
 
-THRESHOLD_PEAK_FRACTION = 0.10  # a d²I/dV² maximum must reach 10% of the largest
-# A maximum must be the largest value within this many points on each side, so
-# point-to-point noise on the rising edge does not count as a peak.
-PEAK_NEIGHBOURHOOD = 3
-EXPECTED_THRESHOLD_V = (2.0, 3.5)  # typical GaN LED turn-on range
-THRESHOLD_WARNING = (
-    "The calculated threshold voltage from the derivative method may not be accurate due to spikes."
-)
-# Savitzky-Golay, 5-point window, quadratic fit: derivative weights for evenly spaced data.
-SG_FIRST = (-2.0, -1.0, 0.0, 1.0, 2.0)  # divide by 10 h
-SG_SECOND = (2.0, -1.0, -2.0, -1.0, 2.0)  # divide by 7 h²
+# Savitzky-Golay, 5-point window, quadratic fit: first-derivative weights for evenly
+# spaced data (divide by 10 h).
+SG_FIRST = (-2.0, -1.0, 0.0, 1.0, 2.0)
 SG_HALF_WINDOW = 2
 EVEN_STEP_TOLERANCE = 1e-6  # relative
 
 
 @dataclass(frozen=True)
-class Derivatives:
-    """dI/dV and d²I/dV² of a sweep; None where a value cannot be computed."""
+class Conductance:
+    """dI/dV of a sweep; None where it cannot be computed."""
 
-    conductance: list[float | None]
-    second_derivative: list[float | None]
+    values: list[float | None]
     smoothed: bool
     note: str | None
 
 
-def _raw_derivatives(v: list[float], i: list[float]) -> tuple[list[float], list[float | None]]:
-    """Three-point finite differences that allow uneven voltage steps.
+class FitError(ValueError):
+    """A fit region that cannot give a threshold voltage; the message is shown to the user."""
 
-    Interior points use the non-uniform central formulas (exact for parabolas);
-    dI/dV at the two ends is one-sided, and d²I/dV² there is left as None.
+
+def _raw_conductance(v: list[float], i: list[float]) -> list[float]:
+    """Three-point dI/dV that allows uneven voltage steps (exact for parabolas).
+
+    Interior points use the non-uniform central formula; the two ends are one-sided.
     """
     n = len(v)
-    g: list[float] = [0.0] * n
-    d2: list[float | None] = [None] * n
+    g = [0.0] * n
     for k in range(1, n - 1):
         h1, h2 = v[k] - v[k - 1], v[k + 1] - v[k]
-        denominator = h1 * h2 * (h1 + h2)
-        g[k] = (h1 * h1 * i[k + 1] - h2 * h2 * i[k - 1] + (h2 * h2 - h1 * h1) * i[k]) / denominator
-        d2[k] = 2 * (h1 * i[k + 1] - (h1 + h2) * i[k] + h2 * i[k - 1]) / denominator
+        g[k] = (h1 * h1 * i[k + 1] - h2 * h2 * i[k - 1] + (h2 * h2 - h1 * h1) * i[k]) / (
+            h1 * h2 * (h1 + h2)
+        )
     g[0] = (i[1] - i[0]) / (v[1] - v[0])
     g[-1] = (i[-1] - i[-2]) / (v[-1] - v[-2])
-    return g, d2
+    return g
 
 
-def derivatives(voltage: list[float], current: list[float], smooth: bool) -> Derivatives:
-    """dI/dV (conductance g) and d²I/dV² of an I-V sweep.
+def conductance(voltage: list[float], current: list[float], smooth: bool) -> Conductance:
+    """dI/dV (conductance g, in A/V) of an I-V sweep.
 
     Args:
         voltage: Volts, which must be strictly increasing.
         current: Amps, one per voltage.
-        smooth: Use 5-point Savitzky-Golay (quadratic) derivatives where the steps are
-            even and there are enough points; the two points at each end, which the
-            window cannot cover, keep their unsmoothed values.
+        smooth: Use the 5-point Savitzky-Golay (quadratic) derivative where the steps
+            are even and there are enough points; the two points at each end, which
+            the window cannot cover, keep their unsmoothed values.
 
     Returns:
-        Both derivatives, whether smoothing was applied, and a note when it was not
-        possible or no derivatives could be computed.
+        dI/dV, whether smoothing was applied, and a note when it was not possible or
+        no derivative could be computed.
     """
     n = len(voltage)
     if n < 3:
-        return Derivatives([None] * n, [None] * n, False, "Derivatives need at least 3 points.")
+        return Conductance([None] * n, False, "dI/dV needs at least 3 points.")
     steps = [b - a for a, b in itertools.pairwise(voltage)]
     if min(steps) <= 0:
-        return Derivatives(
-            [None] * n, [None] * n, False, "Derivatives need strictly increasing voltage."
-        )
-    g, d2 = _raw_derivatives(voltage, current)
+        return Conductance([None] * n, False, "dI/dV needs strictly increasing voltage.")
+    g: list[float | None] = list(_raw_conductance(voltage, current))
     if not smooth:
-        return Derivatives(list(g), d2, False, None)
+        return Conductance(g, False, None)
     h = sum(steps) / len(steps)
     if any(abs(s - h) > EVEN_STEP_TOLERANCE * h for s in steps):
-        return Derivatives(list(g), d2, False, "Smoothing needs evenly spaced voltages.")
+        return Conductance(g, False, "Smoothing needs evenly spaced voltages.")
     if n < 2 * SG_HALF_WINDOW + 1:
-        return Derivatives(list(g), d2, False, "Smoothing needs at least 5 points.")
-    smoothed_g: list[float | None] = list(g)
+        return Conductance(g, False, "Smoothing needs at least 5 points.")
     for k in range(SG_HALF_WINDOW, n - SG_HALF_WINDOW):
         window = current[k - SG_HALF_WINDOW : k + SG_HALF_WINDOW + 1]
-        smoothed_g[k] = sum(w * x for w, x in zip(SG_FIRST, window, strict=True)) / (10 * h)
-        d2[k] = sum(w * x for w, x in zip(SG_SECOND, window, strict=True)) / (7 * h * h)
-    return Derivatives(smoothed_g, d2, True, None)
+        g[k] = sum(w * x for w, x in zip(SG_FIRST, window, strict=True)) / (10 * h)
+    return Conductance(g, True, None)
 
 
-def threshold_index(second_derivative: list[float | None], current: list[float]) -> int | None:
-    """Index of V_T: the first local maximum of d²I/dV² reaching 10% of its largest value.
+def linear_fit(voltage: list[float], current: list[float], v_min: float, v_max: float) -> LinearFit:
+    """Least-squares line I = m·V + b through the points with v_min <= V <= v_max.
 
-    Scanning from low voltage, tiny noise-floor maxima are skipped because they
-    fall below the 10% bar, while a later, larger spike (e.g. at compliance) does
-    not displace the first real turn-on peak. A maximum must be the largest value
-    within PEAK_NEIGHBOURHOOD points on each side, so jitter on the rising edge is
-    not mistaken for a peak. Returns None when d²I/dV² never rises meaningfully
-    above zero.
+    V_T is the line's x-intercept, -b/m. The fit line to draw runs from (V_T, 0)
+    to (v_max, m·v_max + b).
+
+    Raises:
+        FitError: Fewer than 2 points in the region, a slope <= 0 (no turn-on), or
+            an x-intercept outside the measured sweep (e.g. a fit of the noise floor).
     """
-    values = [x for x in second_derivative if x is not None]
-    if not values:
-        return None
-    peak = max(values)
-    # Below this, d²I/dV² is rounding noise (e.g. a resistor's straight line).
-    negligible = 1e-9 * max(abs(x) for x in current)
-    if peak <= negligible:
-        return None
-    bar = THRESHOLD_PEAK_FRACTION * peak
-    n = len(second_derivative)
-    for k in range(n):
-        here = second_derivative[k]
-        if here is None or here < bar:
-            continue
-        before = [x for x in second_derivative[max(0, k - PEAK_NEIGHBOURHOOD) : k] if x is not None]
-        after = [x for x in second_derivative[k + 1 : k + 1 + PEAK_NEIGHBOURHOOD] if x is not None]
-        if not before or not after:
-            continue  # a maximum needs points on both sides
-        if here >= max(before) and here > max(after):
-            return k
-    return None
+    xs = [v for v in voltage if v_min <= v <= v_max]
+    ys = [i for v, i in zip(voltage, current, strict=True) if v_min <= v <= v_max]
+    n = len(xs)
+    if n < 2:
+        raise FitError("The fit region needs at least 2 measured points.")
+    x_mean = sum(xs) / n
+    y_mean = sum(ys) / n
+    sxx = sum((x - x_mean) ** 2 for x in xs)
+    sxy = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys, strict=True))
+    syy = sum((y - y_mean) ** 2 for y in ys)
+    if sxx == 0:
+        raise FitError("The fit region needs at least 2 measured points.")
+    slope = sxy / sxx
+    if slope <= 0 or syy == 0:
+        raise FitError(
+            "The fitted slope is not positive, so the line never crosses I = 0 on a "
+            "rising curve: choose the first linear rise of the curve."
+        )
+    intercept = y_mean - slope * x_mean
+    r_squared = sxy * sxy / (sxx * syy)
+    vt = -intercept / slope
+    if not voltage[0] <= vt <= voltage[-1]:
+        raise FitError(
+            f"The fitted line crosses I = 0 at {vt:.3g} V, outside the measured sweep: "
+            "choose the first linear rise of the curve."
+        )
+    return LinearFit(
+        v_min=v_min,
+        v_max=v_max,
+        points=n,
+        slope=slope,
+        intercept=intercept,
+        r_squared=r_squared,
+        threshold_voltage=vt,
+        line_voltage=[vt, v_max],
+        line_current=[0.0, slope * v_max + intercept],
+    )
 
 
-def iv_curve(filename: str, content: bytes, smooth: bool = True) -> IVCurve:
-    """Read one I-V sweep (V1 in volts, I1 in amps) from an uploaded CSV and find V_T.
+def iv_curve(
+    filename: str,
+    content: bytes,
+    smooth: bool = True,
+    fit_range: tuple[float, float] | None = None,
+) -> IVCurve:
+    """Read one I-V sweep (V1 in volts, I1 in amps) from an uploaded CSV.
 
     Only the V1 and I1 columns are used; R and the header are ignored. The LED
-    diameter is taken from the filename. Nothing is stored. dI/dV and d²I/dV²
-    are computed across the sweep, and V_T is the first maximum of d²I/dV²
-    (see `threshold_index`), with a warning outside the expected 2-3.5 V range.
+    diameter is taken from the filename. Nothing is stored. dI/dV is computed
+    across the sweep. When a fit region is given, a straight line is fitted to the
+    points inside it and V_T is the line's x-intercept.
 
     Args:
         filename: The uploaded file's name; it must end in .csv.
         content: The file's bytes, at most MAX_CSV_BYTES.
-        smooth: Use 5-point Savitzky-Golay derivatives when possible.
+        smooth: Use the 5-point Savitzky-Golay derivative when possible.
+        fit_range: (lower, upper) voltage limits of the linear fit, or None.
 
     Returns:
-        The curve, with |I| (null where I is zero) for a log axis, both
-        derivatives and the threshold voltage.
+        The curve, with |I| (null where I is zero) for a log axis, dI/dV, and the
+        fit and V_T when a region was given (or why the region gave no V_T).
 
     Raises:
         IVFileError: The file is not a .csv, too large, not text, or not an I/V export.
@@ -609,10 +621,20 @@ def iv_curve(filename: str, content: bytes, smooth: bool = True) -> IVCurve:
         if diameter is not None
         else "LED (diameter not found)"
     )
-    slopes = derivatives(voltage, current, smooth)
-    index = threshold_index(slopes.second_derivative, current)
-    vt = voltage[index] if index is not None else None
-    low, high = EXPECTED_THRESHOLD_V
+    g = conductance(voltage, current, smooth)
+    fit: LinearFit | None = None
+    fit_error: str | None = None
+    if fit_range is not None:
+        try:
+            fit = linear_fit(voltage, current, *fit_range)
+        except FitError as error:
+            fit_error = str(error)
+    if fit is not None:
+        label = f"V_T = {fit.threshold_voltage:.3f} V"
+    elif fit_error is not None:
+        label = "V_T not found"
+    else:
+        label = "V_T: set a fit region"
     return IVCurve(
         filename=name,
         title=title,
@@ -621,13 +643,11 @@ def iv_curve(filename: str, content: bytes, smooth: bool = True) -> IVCurve:
         current=current,
         abs_current=[abs(i) if i != 0 else None for i in current],
         points=len(voltage),
-        conductance=slopes.conductance,
-        second_derivative=slopes.second_derivative,
-        smoothed=slopes.smoothed,
-        derivative_note=slopes.note,
-        threshold_voltage=vt,
-        threshold_index=index,
-        threshold_current=current[index] if index is not None else None,
-        threshold_label=f"V_T = {vt:.3f} V" if vt is not None else "V_T not found",
-        threshold_warning=THRESHOLD_WARNING if vt is not None and not low <= vt <= high else None,
+        conductance=g.values,
+        smoothed=g.smoothed,
+        derivative_note=g.note,
+        fit=fit,
+        fit_error=fit_error,
+        threshold_voltage=fit.threshold_voltage if fit is not None else None,
+        threshold_label=label,
     )
