@@ -12,16 +12,19 @@
   const $ = (id) => document.getElementById(id);
   const panel = $("panel-iv");
   const plot = $("iv-plot");
-  const COLORS = { current: "#2f6db5", g: "#e07b00", fit: "#c62828", band: "rgba(198, 40, 40, 0.10)" };
-  COLORS.n = "#7b3fb5";
+  const nPlot = $("iv-n-plot");
+  const COLORS = {
+    current: "#2f6db5", g: "#e07b00", n: "#7b3fb5", fit: "#c62828", band: "rgba(198, 40, 40, 0.10)",
+  };
   const FIT_DELAY_MS = 400;
-  const N_AXIS_RANGE = [0, 10];
+  const N_AXIS_RANGE = [0, 15]; // the ideality plot opens at 0–15; zoom to see more
 
   let curve = null;      // last successful response
   let file = null;       // last chosen file, re-sent when an option changes
   let fitRange = null;   // [lower, upper] in volts, or null
   let requestSeq = 0;
   let typingTimer = null;
+  let nTypingTimer = null;
 
   const isLog = () => document.querySelector('input[name="iv-scale"]:checked').value === "log";
   const show = (id, visible) => { $(id).hidden = !visible; };
@@ -38,6 +41,8 @@
       form.append("fit_min", String(fitRange[0]));
       form.append("fit_max", String(fitRange[1]));
     }
+    const nStart = $("iv-n-min").value;
+    if (nStart !== "") form.append("ideality_min_v", nStart); // empty: the backend's 2 V
     try {
       const response = await fetch("/api/iv/curve", { method: "POST", body: form });
       let body = null;
@@ -86,6 +91,7 @@
     show("iv-fit-stats", Boolean(fit));
     $("iv-note").textContent = curve.derivative_note ?? "";
     show("iv-note", Boolean(curve.derivative_note));
+    $("iv-n-controls").disabled = false; // in both linear and log mode
 
     // The fit can be changed only in linear mode; V_T stays visible either way.
     const log = isLog();
@@ -105,14 +111,21 @@
     $("iv-vt").textContent = "—";
     for (const id of ["iv-fit-error", "iv-fit-stats", "iv-note"]) show(id, false);
     $("iv-fit-controls").disabled = true;
+    $("iv-n-controls").disabled = true;
     $("iv-fit-min").value = "";
     $("iv-fit-max").value = "";
   }
 
   function showError(message) {
     curve = null;
-    if (window.Plotly) Plotly.purge(plot);   // never leave a stale plot beside an error
+    if (window.Plotly) {
+      // Never leave a stale plot beside an error.
+      Plotly.purge(plot);
+      Plotly.purge(nPlot);
+    }
+    zoomListening = false;
     plot.hidden = true;
+    nPlot.hidden = true;
     show("iv-empty", false);
     clearSide();
     $("iv-error").textContent = message;
@@ -161,40 +174,21 @@
       connectgaps: false,
     }];
 
-    // Right-hand axes: dI/dV on y2, the ideality factor on y3. The first one shown sits
-    // on the plot's edge; a second is shifted outward.
-    const showG = $("iv-show-g").checked;
-    const showN = $("iv-show-n").checked;
-    if (showG) {
+    // dI/dV on its own right-hand axis (the ideality factor has its own plot below).
+    if ($("iv-show-g").checked) {
       layout.yaxis2 = {
         title: { text: "dI/dV (A/V)", font: { color: COLORS.g } },
         tickfont: { color: COLORS.g },
         overlaying: "y", side: "right", anchor: "x",
         showgrid: false, zeroline: false, exponentformat: "power",
       };
+      layout.margin.r = 100;
       traces.push({
         x: curve.voltage, y: curve.conductance, yaxis: "y2", name: "dI/dV",
         type: "scatter", mode: "lines", line: { width: 1.5, color: COLORS.g },
         hovertemplate: "V = %{x:.4g} V<br>dI/dV = %{y:.4e} A/V<extra></extra>",
       });
     }
-    if (showN) {
-      layout.yaxis3 = {
-        title: { text: "Ideality factor n", font: { color: COLORS.n } },
-        tickfont: { color: COLORS.n },
-        overlaying: "y", side: "right",
-        ...(showG ? { anchor: "free", position: 1, autoshift: true } : { anchor: "x" }),
-        range: N_AXIS_RANGE, // opens at 0–10; zoom to see more
-        showgrid: false, zeroline: false,
-      };
-      traces.push({
-        x: curve.voltage, y: curve.ideality_factor, yaxis: "y3", name: "n",
-        type: "scatter", mode: "lines", line: { width: 1.5, color: COLORS.n },
-        connectgaps: false,
-        hovertemplate: "V = %{x:.4g} V<br>n = %{y:.3f}<extra></extra>",
-      });
-    }
-    layout.margin.r = 30 + 70 * (Number(showG) + Number(showN));
 
     if (!log && fitRange) {
       // The fit region, shown as a shaded band (display only; set it with the boxes).
@@ -233,12 +227,79 @@
     show("iv-error", false);
     show("iv-empty", false);
     plot.hidden = false;
+    nPlot.hidden = false;
     updateSide();
-    Plotly.react(plot, traces, layout, {
+    const config = {
       responsive: true,
       displaylogo: false,
       toImageButtonOptions: { filename: curve.filename.replace(/\.csv$/i, "") },
-    });
+    };
+    // The ideality plot always takes the I-V plot's voltage range, so it is drawn after it.
+    Plotly.react(plot, traces, layout, config).then(drawIdeality);
+  }
+
+  function drawIdeality() {
+    if (!curve) return;
+    const layout = {
+      title: { text: `Ideality factor n (${(curve.temperature_k - 273.15).toFixed(0)} °C)` },
+      uirevision: curve.filename,
+      // Shared voltage axis: always the I-V plot's current range (see syncVoltage).
+      xaxis: {
+        title: { text: "Voltage (V)" }, type: "linear", zeroline: true,
+        range: [...plot._fullLayout.xaxis.range], autorange: false,
+      },
+      yaxis: { title: { text: "n" }, type: "linear", range: N_AXIS_RANGE },
+      hovermode: "closest",
+      dragmode: "zoom",
+      showlegend: false,
+      margin: { t: 50, r: plot._fullLayout.margin.r, b: 60, l: 80 },
+      paper_bgcolor: "#ffffff",
+      plot_bgcolor: "#ffffff",
+    };
+    const trace = {
+      x: curve.voltage, y: curve.ideality_factor, name: "n",
+      type: "scatter", mode: "lines+markers", connectgaps: false,
+      marker: { size: 3, color: COLORS.n }, line: { width: 1.5, color: COLORS.n },
+      hovertemplate: "V = %{x:.4g} V<br>n = %{y:.3f}<extra></extra>",
+    };
+    Plotly.react(nPlot, [trace], layout, {
+      responsive: true,
+      displaylogo: false,
+      toImageButtonOptions: { filename: `${curve.filename.replace(/\.csv$/i, "")}_ideality` },
+    }).then(listenForZoom);
+  }
+
+  // --- the shared voltage axis ----------------------------------------------------
+
+  let syncing = false;
+  let zoomListening = false;
+
+  function xChanged(event) {
+    return event && Object.keys(event).some((key) => key.startsWith("xaxis.range") || key === "xaxis.autorange");
+  }
+
+  async function syncVoltage(source, event) {
+    if (syncing || !curve || !xChanged(event)) return;
+    syncing = true;
+    try {
+      if (source === nPlot) {
+        // Zoomed or reset on the ideality plot: apply it to the I-V plot first. A reset
+        // there means "the full sweep", which the I-V plot's autorange gives.
+        await Plotly.relayout(plot, event["xaxis.autorange"]
+          ? { "xaxis.autorange": true }
+          : { "xaxis.range": [...nPlot._fullLayout.xaxis.range] });
+      }
+      await Plotly.relayout(nPlot, { "xaxis.range": [...plot._fullLayout.xaxis.range] });
+    } finally {
+      syncing = false;
+    }
+  }
+
+  function listenForZoom() {
+    if (zoomListening) return;
+    zoomListening = true;
+    plot.on("plotly_relayout", (event) => syncVoltage(plot, event));
+    nPlot.on("plotly_relayout", (event) => syncVoltage(nPlot, event));
   }
 
   // --- choosing the fit region: typed in the side panel only ----------------------
@@ -268,16 +329,23 @@
     radio.addEventListener("change", draw);
   }
   $("iv-show-g").addEventListener("change", draw);
-  $("iv-show-n").addEventListener("change", draw);
-  $("iv-smooth").addEventListener("change", request); // the backend recomputes dI/dV
+  $("iv-smooth").addEventListener("change", request); // the backend recomputes derivatives
   $("iv-fit-min").addEventListener("input", onTypedLimits);
   $("iv-fit-max").addEventListener("input", onTypedLimits);
+  $("iv-n-min").addEventListener("input", () => {
+    clearTimeout(nTypingTimer);
+    nTypingTimer = setTimeout(request, FIT_DELAY_MS);
+  });
   $("iv-fit-clear").addEventListener("click", () => {
     fitRange = null;
     request();
   });
   panel.addEventListener("tab:shown", () => {
-    if (curve && window.Plotly) Plotly.Plots.resize(plot);
+    if (curve && window.Plotly) {
+      Plotly.Plots.resize(plot);
+      Plotly.Plots.resize(nPlot);
+    }
   });
   plot.hidden = true;
+  nPlot.hidden = true;
 })();

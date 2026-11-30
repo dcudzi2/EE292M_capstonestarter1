@@ -145,6 +145,9 @@ main { padding: 12px 24px 32px; }
 .iv-options:disabled .iv-note { opacity: 1; }
 
 .iv-plot { width: 100%; height: 520px; }
+.iv-n-plot { width: 100%; height: 340px; margin-top: 8px; }
+.iv-n-plot[hidden] { display: none; }
+.iv-small-warning { font-size: 11px; color: #7a4b00; }
 .iv-plot[hidden] { display: none; }
 .iv-empty { color: var(--muted); text-align: center; padding: 60px 0; margin: 0; }
 h2 { font-size: 17px; margin: 8px 0 12px; }

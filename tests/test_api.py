@@ -96,6 +96,14 @@ def test_page_has_tabs_for_each_view():
     assert 'accept=".csv"' in html
     assert 'src="/vendor/plotly-basic.min.js"' in html
     assert 'id="iv-show-g"' in html
-    assert 'id="iv-show-n"' in html
+    assert 'id="iv-show-n"' not in html  # n has its own plot now
+    assert 'id="iv-n-plot"' in html
+    assert 'id="iv-n-min"' in html
+    assert "may result in unrealistic results" in html
     assert client.get("/tabs.js").status_code == 200
     assert client.get("/iv.js").status_code == 200
+
+
+def test_page_files_are_revalidated_so_updates_show_up():
+    for path in ("/", "/iv.js", "/styles.css", "/vendor/plotly-basic.min.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path

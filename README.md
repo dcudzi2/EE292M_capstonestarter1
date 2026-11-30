@@ -118,14 +118,17 @@ and a message says which layer and what is wrong.
   without one.
 - Tick **dI/dV (conductance g)** to overlay the conductance on its own axis on
   the right.
-- Tick **Ideality factor n** to overlay n(V) = (q/kT) · (d ln I / dV)⁻¹, at
-  T = 22 °C (295.15 K), on its own right-hand axis. The axis opens at 0–10;
-  zoom to see more. n is left blank:
-  - where I ≤ 0, since the tool is for forward bias only
-  - next to such points
-  - where ln I does not rise, for example at compliance
-
-  In the noise floor n is very large and runs off the top of the axis.
+- The **ideality factor** n(V) = (q/kT) · (d ln I / dV)⁻¹, at T = 22 °C
+  (295.15 K), has its own plot below the I-V curve.
+  - **Axes:** its y-axis opens at 0–15. It shares the voltage axis with the
+    I-V plot: zooming either plot zooms both, and double-clicking either
+    resets both.
+  - **Start voltage:** n is plotted from **Start at … V** in the "Ideality
+    factor" box on the right, 2 V by default. Below threshold, noise and
+    leakage make n meaningless, as the note under the box warns.
+  - **Blank points:** n is also left blank where I ≤ 0 (forward bias only),
+    next to such points, and where ln I does not rise, for example at
+    compliance.
 - **Savitzky–Golay smoothing (5-point)** smooths dI/dV and d ln I/dV and is
   on by default.
   It needs evenly spaced voltages; otherwise plain three-point differences
@@ -138,8 +141,9 @@ git, never committed) and run, for example:
 make iv FILE=data/local/sweep.csv FIT=4.0:4.3
 ```
 
-This prints the maximum dI/dV, the minimum ideality factor and, with
-`FIT=lower:upper` (volts), the fit's slope, R² and V_T.
+This prints the maximum dI/dV, the minimum ideality factor from 2 V up (or
+from `NMIN=…` volts) and, with `FIT=lower:upper` (volts), the fit's slope, R²
+and V_T.
 
 **Your data stays on your computer.** The file goes only from your browser to
 the app at `127.0.0.1`. It is read in memory and not saved, and the page loads

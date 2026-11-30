@@ -80,6 +80,7 @@
         <div class="iv-layout">
           <div class="iv-plot-area">
             <div id="iv-plot" class="iv-plot" aria-label="I-V curve plot"></div>
+            <div id="iv-n-plot" class="iv-n-plot" aria-label="Ideality factor plot"></div>
             <p id="iv-empty" class="iv-empty">Choose a .csv file to plot its I-V curve.</p>
           </div>
           <aside class="iv-side" aria-label="Threshold voltage and curve options">
@@ -102,11 +103,19 @@
                 rise.</p>
             </fieldset>
             <p id="iv-fit-stats" class="iv-note" hidden></p>
+            <fieldset class="iv-options" id="iv-n-controls" disabled>
+              <legend>Ideality factor (22 °C)</legend>
+              <div class="fit-row">
+                <label>Start at <input type="number" id="iv-n-min" step="any" inputmode="decimal"
+                                       value="2" aria-label="Ideality factor start voltage in volts">
+                  V</label>
+              </div>
+              <p class="iv-note iv-small-warning">Calculating ideality factor at very low forward
+                voltages below threshold may result in unrealistic results.</p>
+            </fieldset>
             <fieldset class="iv-options">
               <legend>Show curves</legend>
               <label><input type="checkbox" id="iv-show-g"> dI/dV (conductance g)</label>
-              <label><input type="checkbox" id="iv-show-n"> Ideality factor n
-                (at 22 °C)</label>
             </fieldset>
             <fieldset class="iv-options">
               <legend>Derivatives</legend>

@@ -34,7 +34,10 @@ curve plotter** (tab "I-V Curves", `#iv`).
   and T = 22 °C = 295.15 K, which is fixed. Both use one differencing routine
   (`_derivative()`), whose stencils skip missing points. For n, the missing
   points are where I ≤ 0; neighbours of those, and points where d ln I/dV ≤ 0,
-  give null.
+  give null. n is also null below the `ideality_min_v` form field (finite
+  volts, default 2.0, echoed as `ideality_min_voltage`). The derivative still
+  uses every measured point, so the first value shown is as accurate as the
+  rest.
   - **Plain differences:** a three-point formula that allows uneven steps,
     written with differences so flat data give exactly 0.
   - **Savitzky–Golay:** with the `smooth` form field (default true), a 5-point
@@ -59,8 +62,13 @@ curve plotter** (tab "I-V Curves", `#iv`).
 - The I-V page (`src/web/iv.js`) uploads to this app only, then plots with
   Plotly:
   - linear or log y, linear x, and hover readout of V and I
-  - optional dI/dV (y2) and ideality factor (y3, opening at 0–10) traces on
-    their own right-hand axes; the second shown is shifted outward
+  - an optional dI/dV trace on its own right-hand axis
+  - a second Plotly plot below, `#iv-n-plot`, for the ideality factor. Its
+    y-axis opens at 0–15, and its start voltage is set in the side panel.
+    It shares the voltage axis with the I-V plot: it is always drawn with the
+    I-V plot's x range, and `plotly_relayout` on either plot copies an x zoom
+    or reset to the other. A reset on the n plot means the I-V plot's full
+    sweep.
   - in linear mode, the fit region typed in the From/To boxes, shown as a
     shaded band that is display-only. Dragging on the plot stays Plotly's
     zoom; drag-to-select and draggable band edges were removed because they
@@ -72,9 +80,10 @@ curve plotter** (tab "I-V Curves", `#iv`).
   the V_T box always shows the backend's label. Changing the region or
   smoothing re-sends the file (typed limits after a 0.4 s pause). Plotly's
   modebar adds zoom, pan and PNG download.
-- `make iv FILE=… [FIT=lower:upper]` runs the same pipeline on one file
-  (`app/iv_report.py`) and prints the maximum dI/dV and, given a region, the
-  fit and V_T. Measurement files for this go in `data/local/`, which git
+- `make iv FILE=… [FIT=lower:upper] [NMIN=volts]` runs the same pipeline on
+  one file (`app/iv_report.py`) and prints the maximum dI/dV, the minimum n
+  from the start voltage and, given a region, the fit and V_T. Measurement
+  files for this go in `data/local/`, which git
   ignores.
 - `POST /api/stack/layout` takes a stack (layers listed bottom first:
   exactly one substrate, then films and multiple-quantum-well regions) and
@@ -104,6 +113,9 @@ curve plotter** (tab "I-V Curves", `#iv`).
   because it needs inline scripts). Scripts and connections are limited to
   this app (`script-src 'self'`, `connect-src 'self'`). Styles also allow
   `'unsafe-inline'`, because Plotly injects its own `<style>` elements.
+  Everything outside `/api/` is sent with `Cache-Control: no-cache`, so the
+  browser revalidates the page and its scripts and an update is never hidden
+  by a stale copy.
 - The only frontend library is Plotly's basic bundle
   (`plotly.js-basic-dist-min`, line and scatter plots only). It is locked in
   `docker/package-lock.json`, installed by the Dockerfile's frontend stage,
@@ -206,8 +218,8 @@ While developing:
   stop it again.
 - `logs` and `shell`: follow the app's output; open a shell inside the
   container.
-- `iv FILE=path.csv [FIT=lower:upper]`: print one file's maximum dI/dV and,
-  given a fit region, its linear fit and V_T.
+- `iv FILE=path.csv [FIT=lower:upper] [NMIN=volts]`: print one file's maximum
+  dI/dV, minimum ideality factor and, given a fit region, its linear fit and V_T.
 
 Only when dependencies change:
 

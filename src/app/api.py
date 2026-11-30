@@ -73,6 +73,9 @@ async def security_headers(
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    if not request.url.path.startswith("/api/"):
+        # Page files: revalidate every time (cheap 304s) so an updated page is never stale.
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 
