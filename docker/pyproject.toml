@@ -1,0 +1,19 @@
+[project]
+name = "led-stack-visualizer"
+version = "0.1.0"
+description = "Draw GaN LED material stacks for presentations."
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    # Web framework with typed request/response models; /docs is the contract.
+    "fastapi>=0.115",
+    # ASGI server that runs the app.
+    "uvicorn>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    # Required by FastAPI's TestClient.
+    "httpx>=0.28",
+    "ruff>=0.8",
+]

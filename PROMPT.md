@@ -23,7 +23,7 @@ There are several checks that should be done to verify the extracted data.
 
 Additionally, reject any Excel files present in the folder. Ignore any PNGs in the folder. Only accept CSVs.
 
-This is a Dockerized, containerized project. Inside of the folder provided for you in this project, you will find docker-demo-example, which contains an extremely basic but functional web app. Follow its general Dockerization procedure.
+This is a Dockerized, containerized project. Inside of the folder provided for you in this project, you will find docker-demo, which contains an extremely basic but functional web app. Follow its general Dockerization procedure.
 
 ## Rules
 - Run code and tests through `make`, not directly on the laptop.
