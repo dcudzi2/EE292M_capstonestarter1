@@ -160,9 +160,9 @@ function drawSubstrateBreak(svg, x, y, w, h) {
   };
   const top = wave(-gap / 2, false);
   const bottom = wave(gap / 2, true);
-  svg.append(svgEl("polygon", {
-    points: [...top, ...bottom].join(" "), fill: "#ffffff", stroke: "#333333", "stroke-width": 0.8,
-  }));
+  // The white band always marks the break; its outline follows "Show layer outlines".
+  const outline = state.outlines ? { stroke: "#333333", "stroke-width": 0.8 } : { stroke: "none" };
+  svg.append(svgEl("polygon", { points: [...top, ...bottom].join(" "), fill: "#ffffff", ...outline }));
 }
 
 function drawDiagram(layout) {
