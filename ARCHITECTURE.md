@@ -6,8 +6,16 @@ changes. The rules that apply to every task are in AGENTS.md.
 
 ## Current state
 
-The first tool is built: the **LED material stack visualizer**.
+The page "Capstone - GaN LEDs" has a tab bar with one panel per tool. The
+first tool is built: the **LED material stack visualizer** (tab "LED stack").
+The second tab, "Test", is a placeholder that shows only the word "Test".
 
+- Tabs are plain markup in `index.html` (one `role="tab"` button and one
+  `role="tabpanel"` per view), driven by `src/web/tabs.js`, which follows the
+  WAI-ARIA tabs pattern and keeps the selected tab in the URL hash. Switching
+  only hides panels, so each tool keeps its state. Tabs are interaction
+  only, so they have no API. To add a view, add a tab button, its panel, and
+  that view's own script.
 - `POST /api/stack/layout` takes a stack (layers listed bottom first:
   exactly one substrate, then films and multiple-quantum-well regions) and
   returns the drawing: blocks top to bottom in diagram units, thickness
@@ -72,7 +80,8 @@ docker/              everything that builds the development container, and
   package.json       frontend libraries (not yet: none are used)
   package-lock.json
 src/app/             the backend: api.py (routes only), pipeline.py, models.py
-src/web/             the page: index.html, app.js, styles.css
+src/web/             the page: index.html, tabs.js (tab switching), app.js
+                     (the stack tool), styles.css
 tests/               pytest; smoke.py is run by `make smoke`, not by pytest
 docs/                decisions worth remembering, one short file each
 data/                only when the project has data: raw/ is never modified,

@@ -3,17 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GaN LED stack visualizer</title>
+  <title>Capstone - GaN LEDs</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/tabs.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="page-header">
-    <h1>GaN LED stack visualizer</h1>
-    <p>Build an LED material stack and export the diagram for your slides. Not to scale.</p>
+    <h1>Capstone - GaN LEDs</h1>
   </header>
 
+  <nav class="tab-bar" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-stack" data-hash="stack"
+            aria-controls="panel-stack" aria-selected="true">LED stack</button>
+    <button type="button" role="tab" id="tab-test" data-hash="test"
+            aria-controls="panel-test" aria-selected="false" tabindex="-1">Test</button>
+  </nav>
+
   <main>
+    <div role="tabpanel" id="panel-stack" aria-labelledby="tab-stack" tabindex="0">
+    <p class="panel-intro">Build an LED material stack and export the diagram for your slides. Not to scale.</p>
     <section class="stack-tool" aria-labelledby="stack-heading">
       <h2 id="stack-heading">LED material stack</h2>
       <div class="stack-columns">
@@ -46,6 +55,11 @@
         </div>
       </div>
     </section>
+    </div>
+
+    <div role="tabpanel" id="panel-test" aria-labelledby="tab-test" tabindex="0" hidden>
+      <div class="placeholder-view"><p>Test</p></div>
+    </div>
   </main>
 </body>
 </html>

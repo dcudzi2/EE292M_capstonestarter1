@@ -82,3 +82,15 @@ def test_other_material_without_a_name_is_explained():
     stack["layers"][-1]["film"] = {"material": "other", "thickness": 50, "unit": "nm"}
     detail = client.post("/api/stack/layout", json=stack).json()["detail"]
     assert "needs a name" in detail
+
+
+def test_page_has_tabs_for_each_view():
+    html = client.get("/").text
+    assert "<title>Capstone - GaN LEDs</title>" in html
+    assert 'role="tablist"' in html
+    assert 'id="tab-stack"' in html
+    assert 'id="tab-test"' in html
+    assert 'id="panel-stack"' in html
+    assert 'id="panel-test"' in html
+    assert ">Test<" in html
+    assert client.get("/tabs.js").status_code == 200

@@ -25,6 +25,46 @@ body {
 .page-header p { margin: 0; color: var(--muted); }
 
 main { padding: 12px 24px 32px; }
+
+/* --- tabs ------------------------------------------------------------------ */
+
+.tab-bar {
+  display: flex;
+  gap: 4px;
+  padding: 0 24px;
+  margin-top: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.tab-bar [role="tab"] {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 8px 16px;
+  margin-bottom: -1px;
+  font-weight: 600;
+}
+.tab-bar [role="tab"]:hover { color: var(--ink); }
+.tab-bar [role="tab"][aria-selected="true"] {
+  background: var(--bg);
+  color: var(--accent);
+  border-color: var(--line);
+  border-bottom: 1px solid var(--bg);
+}
+[role="tabpanel"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.panel-intro { margin: 4px 0 8px; color: var(--muted); }
+
+/* A view with nothing in it yet: its text centred in the space below the tabs. */
+.placeholder-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 160px);
+  font-size: 28px;
+  color: var(--ink);
+}
+.placeholder-view p { margin: 0; }
 h2 { font-size: 17px; margin: 8px 0 12px; }
 
 .stack-columns {

@@ -1,7 +1,15 @@
-# GaN LED stack visualizer
+# Capstone - GaN LEDs
 
-A small web app for semiconductor researchers working on GaN LEDs. Its first
-tool draws an LED **material stack** (substrate, buffer, quantum wells,
+A small web app for semiconductor researchers working on GaN LEDs. Its tools
+sit in **tabs** along the top of the page:
+
+- **LED stack**: the material stack visualizer (below).
+- **Test**: a placeholder for the next tool; for now it only shows "Test".
+
+The selected tab is part of the address (`#stack` or `#test`), so reloading or
+bookmarking keeps it, and switching tabs never loses what you entered.
+
+The first tool draws an LED **material stack** (substrate, buffer, quantum wells,
 electron blocking layer, contacts, any custom layers) as a clean diagram you
 can drop straight into a presentation, instead of aligning rectangles by hand
 in PowerPoint.
