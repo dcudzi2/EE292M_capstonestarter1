@@ -13,7 +13,9 @@
   const panel = $("panel-iv");
   const plot = $("iv-plot");
   const COLORS = { current: "#2f6db5", g: "#e07b00", fit: "#c62828", band: "rgba(198, 40, 40, 0.10)" };
+  COLORS.n = "#7b3fb5";
   const FIT_DELAY_MS = 400;
+  const N_AXIS_RANGE = [0, 10];
 
   let curve = null;      // last successful response
   let file = null;       // last chosen file, re-sent when an option changes
@@ -159,20 +161,40 @@
       connectgaps: false,
     }];
 
-    if ($("iv-show-g").checked) {
+    // Right-hand axes: dI/dV on y2, the ideality factor on y3. The first one shown sits
+    // on the plot's edge; a second is shifted outward.
+    const showG = $("iv-show-g").checked;
+    const showN = $("iv-show-n").checked;
+    if (showG) {
       layout.yaxis2 = {
         title: { text: "dI/dV (A/V)", font: { color: COLORS.g } },
         tickfont: { color: COLORS.g },
         overlaying: "y", side: "right", anchor: "x",
         showgrid: false, zeroline: false, exponentformat: "power",
       };
-      layout.margin.r = 100;
       traces.push({
         x: curve.voltage, y: curve.conductance, yaxis: "y2", name: "dI/dV",
         type: "scatter", mode: "lines", line: { width: 1.5, color: COLORS.g },
         hovertemplate: "V = %{x:.4g} V<br>dI/dV = %{y:.4e} A/V<extra></extra>",
       });
     }
+    if (showN) {
+      layout.yaxis3 = {
+        title: { text: "Ideality factor n", font: { color: COLORS.n } },
+        tickfont: { color: COLORS.n },
+        overlaying: "y", side: "right",
+        ...(showG ? { anchor: "free", position: 1, autoshift: true } : { anchor: "x" }),
+        range: N_AXIS_RANGE, // opens at 0–10; zoom to see more
+        showgrid: false, zeroline: false,
+      };
+      traces.push({
+        x: curve.voltage, y: curve.ideality_factor, yaxis: "y3", name: "n",
+        type: "scatter", mode: "lines", line: { width: 1.5, color: COLORS.n },
+        connectgaps: false,
+        hovertemplate: "V = %{x:.4g} V<br>n = %{y:.3f}<extra></extra>",
+      });
+    }
+    layout.margin.r = 30 + 70 * (Number(showG) + Number(showN));
 
     if (!log && fitRange) {
       // The fit region, shown as a shaded band (display only; set it with the boxes).
@@ -246,6 +268,7 @@
     radio.addEventListener("change", draw);
   }
   $("iv-show-g").addEventListener("change", draw);
+  $("iv-show-n").addEventListener("change", draw);
   $("iv-smooth").addEventListener("change", request); // the backend recomputes dI/dV
   $("iv-fit-min").addEventListener("input", onTypedLimits);
   $("iv-fit-max").addEventListener("input", onTypedLimits);

@@ -95,5 +95,7 @@ def test_page_has_tabs_for_each_view():
     assert ">I-V Curves<" in html
     assert 'accept=".csv"' in html
     assert 'src="/vendor/plotly-basic.min.js"' in html
+    assert 'id="iv-show-g"' in html
+    assert 'id="iv-show-n"' in html
     assert client.get("/tabs.js").status_code == 200
     assert client.get("/iv.js").status_code == 200

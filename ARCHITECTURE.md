@@ -29,8 +29,14 @@ curve plotter** (tab "I-V Curves", `#iv`).
   oversize, 422 otherwise), and the page clears the plot. The file is read in
   memory and never stored, although Starlette spools uploads over 1 MB to the
   container's temporary storage for the duration of the request.
-  The same pipeline computes dI/dV (`conductance()`):
-  - **Plain differences:** a three-point formula that allows uneven steps.
+  The same pipeline computes dI/dV (`conductance()`) and the ideality factor
+  n(V) = (q/kT)·(d ln I/dV)⁻¹ (`ideality_factor()`). It uses exact SI q and k
+  and T = 22 °C = 295.15 K, which is fixed. Both use one differencing routine
+  (`_derivative()`), whose stencils skip missing points. For n, the missing
+  points are where I ≤ 0; neighbours of those, and points where d ln I/dV ≤ 0,
+  give null.
+  - **Plain differences:** a three-point formula that allows uneven steps,
+    written with differences so flat data give exactly 0.
   - **Savitzky–Golay:** with the `smooth` form field (default true), a 5-point
     quadratic derivative where the steps are even. The two end points on each
     side keep their plain values. Uneven steps fall back to plain differences,
@@ -53,7 +59,8 @@ curve plotter** (tab "I-V Curves", `#iv`).
 - The I-V page (`src/web/iv.js`) uploads to this app only, then plots with
   Plotly:
   - linear or log y, linear x, and hover readout of V and I
-  - an optional dI/dV trace on its own right-hand axis
+  - optional dI/dV (y2) and ideality factor (y3, opening at 0–10) traces on
+    their own right-hand axes; the second shown is shifted outward
   - in linear mode, the fit region typed in the From/To boxes, shown as a
     shaded band that is display-only. Dragging on the plot stays Plotly's
     zoom; drag-to-select and draggable band edges were removed because they
@@ -103,7 +110,7 @@ curve plotter** (tab "I-V Curves", `#iv`).
   copied to `/opt/vendor` and served at `/vendor/plotly-basic.min.js`.
 
 Not built yet: the rest of the I-V tools in PROMPT.md (folders of CSVs,
-grouping by size and tags, ideality factor).
+grouping by size and tags).
 
 ### Departures from the specification below
 
