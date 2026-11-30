@@ -45,7 +45,7 @@ help: ## List the targets
 	@echo   make logs     follow the app output
 	@echo   make shell    open a shell inside the container
 	@echo Only when dependencies change:
-	@echo   make lock     record exact versions in docker/uv.lock
+	@echo   make lock     record exact versions in docker/uv.lock and docker/package-lock.json
 
 build:
 	$(COMPOSE) build app
@@ -87,3 +87,4 @@ shell: build
 
 lock:
 	$(COMPOSE) --profile tools run --rm --build lock
+	$(COMPOSE) --profile tools run --rm --build lock-npm
