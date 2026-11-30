@@ -91,9 +91,9 @@ def test_curve_and_api_carry_the_ideality_factor():
     content = csv_bytes(VOLTS, [diode(v, 1.8) for v in VOLTS])
     curve = pipeline.iv_curve("x.csv", content)
     assert curve.temperature_k == pytest.approx(T_22C)
-    assert curve.ideality_factor[100] == pytest.approx(1.8, rel=1e-6)
+    assert curve.ideality_factor[200] == pytest.approx(1.8, rel=1e-6)
     body = client.post("/api/iv/curve", files={"file": ("x.csv", content, "text/csv")}).json()
-    assert body["ideality_factor"][100] == pytest.approx(1.8, rel=1e-6)
+    assert body["ideality_factor"][200] == pytest.approx(1.8, rel=1e-6)
     assert body["temperature_k"] == pytest.approx(T_22C)
 
 
@@ -104,3 +104,57 @@ def test_conductance_is_unchanged_by_the_refactor():
     g = pipeline.conductance(volts, amps, smooth=False).values
     assert g[0] == pytest.approx((amps[1] - amps[0]) / 0.01)  # one-sided at the ends
     assert g[100] == pytest.approx(k * amps[100], rel=0.01)
+
+
+# --- start voltage ----------------------------------------------------------------------
+
+N_CSV = csv_bytes(VOLTS, [diode(v, 1.8) for v in VOLTS])
+
+
+def upload(data: dict | None = None):
+    return client.post(
+        "/api/iv/curve", files={"file": ("x.csv", N_CSV, "text/csv")}, data=data or {}
+    )
+
+
+def test_ideality_factor_starts_at_2_volts_by_default():
+    curve = pipeline.iv_curve("x.csv", N_CSV)
+    assert curve.ideality_min_voltage == 2.0
+    for v, n in zip(curve.voltage, curve.ideality_factor, strict=True):
+        if v < 2.0:
+            assert n is None
+        else:
+            assert n == pytest.approx(1.8, rel=1e-6)
+
+
+def test_first_included_point_uses_its_measured_neighbours():
+    # 2.004 V is the first point >= 2 V; its stencil reaches 1.992 V, which is excluded
+    # from the plot but still measured, so n there is as accurate as anywhere else.
+    curve = pipeline.iv_curve("x.csv", N_CSV)
+    first = next(k for k, v in enumerate(curve.voltage) if v >= 2.0)
+    assert curve.ideality_factor[first] == pytest.approx(1.8, rel=1e-6)
+    assert curve.ideality_factor[first - 1] is None
+
+
+@pytest.mark.parametrize("start", [0.5, 2.5, 10.0])
+def test_custom_start_voltage(start: float):
+    curve = pipeline.iv_curve("x.csv", N_CSV, ideality_min_v=start)
+    assert curve.ideality_min_voltage == start
+    shown = [v for v, n in zip(curve.voltage, curve.ideality_factor, strict=True) if n is not None]
+    assert all(v >= start for v in shown)
+    assert (min(shown) if shown else None) == (min((v for v in VOLTS if v >= start), default=None))
+
+
+def test_api_takes_the_start_voltage():
+    body = upload({"ideality_min_v": "2.5"}).json()
+    assert body["ideality_min_voltage"] == 2.5
+    assert body["ideality_factor"][round(2.4 / 0.012)] is None
+    assert body["ideality_factor"][round(2.604 / 0.012)] == pytest.approx(1.8, rel=1e-6)
+    assert upload().json()["ideality_min_voltage"] == 2.0
+
+
+@pytest.mark.parametrize("value", ["abc", "nan", "inf", "-inf"])
+def test_api_rejects_a_bad_start_voltage(value: str):
+    response = upload({"ideality_min_v": value})
+    assert response.status_code == 422
+    assert "ideality_min_v" in response.json()["detail"]

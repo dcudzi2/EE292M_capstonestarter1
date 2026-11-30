@@ -470,6 +470,8 @@ EVEN_STEP_TOLERANCE = 1e-6  # relative
 ELEMENTARY_CHARGE_C = 1.602176634e-19
 BOLTZMANN_J_PER_K = 1.380649e-23
 IDEALITY_TEMPERATURE_K = 273.15 + 22.0  # measurements are taken at 22 °C
+# Below threshold, n is dominated by noise and leakage; by default start at 2 V.
+IDEALITY_MIN_VOLTAGE_DEFAULT = 2.0
 
 
 @dataclass(frozen=True)
@@ -634,6 +636,7 @@ def iv_curve(
     content: bytes,
     smooth: bool = True,
     fit_range: tuple[float, float] | None = None,
+    ideality_min_v: float = IDEALITY_MIN_VOLTAGE_DEFAULT,
 ) -> IVCurve:
     """Read one I-V sweep (V1 in volts, I1 in amps) from an uploaded CSV.
 
@@ -647,6 +650,8 @@ def iv_curve(
         content: The file's bytes, at most MAX_CSV_BYTES.
         smooth: Use the 5-point Savitzky-Golay derivative when possible.
         fit_range: (lower, upper) voltage limits of the linear fit, or None.
+        ideality_min_v: The ideality factor is returned only from this voltage up;
+            below it, n is null (the derivative still uses all measured points).
 
     Returns:
         The curve, with |I| (null where I is zero) for a log axis, dI/dV, and the
@@ -692,7 +697,11 @@ def iv_curve(
         abs_current=[abs(i) if i != 0 else None for i in current],
         points=len(voltage),
         conductance=g.values,
-        ideality_factor=ideality_factor(voltage, current, smooth),
+        ideality_factor=[
+            n if v >= ideality_min_v else None
+            for v, n in zip(voltage, ideality_factor(voltage, current, smooth), strict=True)
+        ],
+        ideality_min_voltage=ideality_min_v,
         temperature_k=IDEALITY_TEMPERATURE_K,
         smoothed=g.smoothed,
         derivative_note=g.note,

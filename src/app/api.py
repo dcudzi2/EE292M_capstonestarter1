@@ -100,6 +100,10 @@ async def post_iv_curve(
     fit_max: Annotated[
         float | None, Form(allow_inf_nan=False, description="Upper limit of the linear fit, V.")
     ] = None,
+    ideality_min_v: Annotated[
+        float,
+        Form(allow_inf_nan=False, description="Ideality factor starts at this voltage, V."),
+    ] = pipeline.IDEALITY_MIN_VOLTAGE_DEFAULT,
 ) -> IVCurve:
     """Read V1 (V) and I1 (A) from an uploaded B1500A .csv, with dI/dV and V_T.
 
@@ -115,7 +119,7 @@ async def post_iv_curve(
         content = await file.read(pipeline.MAX_CSV_BYTES + 1)
     finally:
         await file.close()
-    return pipeline.iv_curve(file.filename or "", content, smooth, fit_range)
+    return pipeline.iv_curve(file.filename or "", content, smooth, fit_range, ideality_min_v)
 
 
 app.mount("/vendor", StaticFiles(directory=VENDOR_DIR, check_dir=False), name="vendor")

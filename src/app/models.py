@@ -296,6 +296,9 @@ class IVCurve(BaseModel):
         description="n(V) = (q/kT)·(d ln I/dV)^-1, unitless; null where I <= 0 (or next to "
         "such a point) and where d ln I/dV <= 0."
     )
+    ideality_min_voltage: float = Field(
+        description="n is returned only from this voltage up (V); null below it."
+    )
     temperature_k: float = Field(description="Temperature used for n, in K (22 °C).")
     smoothed: bool = Field(
         description="True if 5-point Savitzky-Golay derivatives (dI/dV, d ln I/dV) were used."
