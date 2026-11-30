@@ -292,8 +292,17 @@ class IVCurve(BaseModel):
     conductance: list[float | None] = Field(
         description="dI/dV (conductance g) in A/V; null where it cannot be computed."
     )
-    smoothed: bool = Field(description="True if the 5-point Savitzky-Golay dI/dV was used.")
-    derivative_note: str | None = Field(description="Why dI/dV is missing or unsmoothed, if it is.")
+    ideality_factor: list[float | None] = Field(
+        description="n(V) = (q/kT)·(d ln I/dV)^-1, unitless; null where I <= 0 (or next to "
+        "such a point) and where d ln I/dV <= 0."
+    )
+    temperature_k: float = Field(description="Temperature used for n, in K (22 °C).")
+    smoothed: bool = Field(
+        description="True if 5-point Savitzky-Golay derivatives (dI/dV, d ln I/dV) were used."
+    )
+    derivative_note: str | None = Field(
+        description="Why derivatives are missing or unsmoothed, if they are."
+    )
     fit: LinearFit | None = Field(description="The linear fit, when a region was given.")
     fit_error: str | None = Field(description="Why the given region gave no V_T, if it did not.")
     threshold_voltage: float | None = Field(

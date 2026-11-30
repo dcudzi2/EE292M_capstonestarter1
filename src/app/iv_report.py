@@ -38,6 +38,12 @@ def report(path: Path, fit_range: tuple[float, float] | None) -> str:
         g_max, v_at = max(g)
         mode = "Savitzky-Golay" if curve.smoothed else "raw"
         lines.append(f"Max dI/dV: {g_max:.4g} A/V at {v_at:.3f} V ({mode})")
+    n = [(x, v) for x, v in zip(curve.ideality_factor, curve.voltage, strict=True) if x is not None]
+    if n:
+        n_min, v_n = min(n)
+        lines.append(
+            f"Min ideality factor: n = {n_min:.3f} at {v_n:.3f} V (T = {curve.temperature_k:g} K)"
+        )
     if curve.derivative_note:
         lines.append(f"    {curve.derivative_note}")
     if curve.fit is not None:

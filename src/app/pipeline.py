@@ -466,6 +466,10 @@ def _read_columns(text: str) -> tuple[list[float], list[float]]:
 SG_FIRST = (-2.0, -1.0, 0.0, 1.0, 2.0)
 SG_HALF_WINDOW = 2
 EVEN_STEP_TOLERANCE = 1e-6  # relative
+# Exact SI (2019) constants and the measurement temperature for the ideality factor.
+ELEMENTARY_CHARGE_C = 1.602176634e-19
+BOLTZMANN_J_PER_K = 1.380649e-23
+IDEALITY_TEMPERATURE_K = 273.15 + 22.0  # measurements are taken at 22 °C
 
 
 @dataclass(frozen=True)
@@ -481,21 +485,62 @@ class FitError(ValueError):
     """A fit region that cannot give a threshold voltage; the message is shown to the user."""
 
 
-def _raw_conductance(v: list[float], i: list[float]) -> list[float]:
-    """Three-point dI/dV that allows uneven voltage steps (exact for parabolas).
+@dataclass(frozen=True)
+class _Plan:
+    """How a sweep can be differentiated: whether at all, with smoothing, and why not."""
 
-    Interior points use the non-uniform central formula; the two ends are one-sided.
+    usable: bool
+    smoothed: bool
+    step: float  # mean voltage step, used by Savitzky-Golay
+    note: str | None
+
+
+def _plan(voltage: list[float], smooth: bool) -> _Plan:
+    n = len(voltage)
+    if n < 3:
+        return _Plan(False, False, 0.0, "Derivatives need at least 3 points.")
+    steps = [b - a for a, b in itertools.pairwise(voltage)]
+    if min(steps) <= 0:
+        return _Plan(False, False, 0.0, "Derivatives need strictly increasing voltage.")
+    h = sum(steps) / len(steps)
+    if not smooth:
+        return _Plan(True, False, h, None)
+    if any(abs(s - h) > EVEN_STEP_TOLERANCE * h for s in steps):
+        return _Plan(True, False, h, "Smoothing needs evenly spaced voltages.")
+    if n < 2 * SG_HALF_WINDOW + 1:
+        return _Plan(True, False, h, "Smoothing needs at least 5 points.")
+    return _Plan(True, True, h, None)
+
+
+def _derivative(v: list[float], y: list[float | None], plan: _Plan) -> list[float | None]:
+    """dy/dV wherever every point the stencil needs is present (not None).
+
+    Three-point differences that allow uneven steps (exact for parabolas): central
+    in the interior, one-sided at the two ends. With smoothing, the 5-point
+    Savitzky-Golay derivative replaces them wherever its whole window is present.
     """
     n = len(v)
-    g = [0.0] * n
+    out: list[float | None] = [None] * n
+    if not plan.usable:
+        return out
     for k in range(1, n - 1):
+        a, b, c = y[k - 1], y[k], y[k + 1]
+        if a is None or b is None or c is None:
+            continue
         h1, h2 = v[k] - v[k - 1], v[k + 1] - v[k]
-        g[k] = (h1 * h1 * i[k + 1] - h2 * h2 * i[k - 1] + (h2 * h2 - h1 * h1) * i[k]) / (
-            h1 * h2 * (h1 + h2)
-        )
-    g[0] = (i[1] - i[0]) / (v[1] - v[0])
-    g[-1] = (i[-1] - i[-2]) / (v[-1] - v[-2])
-    return g
+        # Written with differences so a flat curve gives exactly 0, not rounding noise.
+        out[k] = (h1 * h1 * (c - b) + h2 * h2 * (b - a)) / (h1 * h2 * (h1 + h2))
+    if y[0] is not None and y[1] is not None:
+        out[0] = (y[1] - y[0]) / (v[1] - v[0])
+    if y[-1] is not None and y[-2] is not None:
+        out[-1] = (y[-1] - y[-2]) / (v[-1] - v[-2])
+    if plan.smoothed:
+        for k in range(SG_HALF_WINDOW, n - SG_HALF_WINDOW):
+            window = y[k - SG_HALF_WINDOW : k + SG_HALF_WINDOW + 1]
+            if any(x is None for x in window):
+                continue
+            out[k] = sum(w * x for w, x in zip(SG_FIRST, window, strict=True)) / (10 * plan.step)
+    return out
 
 
 def conductance(voltage: list[float], current: list[float], smooth: bool) -> Conductance:
@@ -512,24 +557,27 @@ def conductance(voltage: list[float], current: list[float], smooth: bool) -> Con
         dI/dV, whether smoothing was applied, and a note when it was not possible or
         no derivative could be computed.
     """
-    n = len(voltage)
-    if n < 3:
-        return Conductance([None] * n, False, "dI/dV needs at least 3 points.")
-    steps = [b - a for a, b in itertools.pairwise(voltage)]
-    if min(steps) <= 0:
-        return Conductance([None] * n, False, "dI/dV needs strictly increasing voltage.")
-    g: list[float | None] = list(_raw_conductance(voltage, current))
-    if not smooth:
-        return Conductance(g, False, None)
-    h = sum(steps) / len(steps)
-    if any(abs(s - h) > EVEN_STEP_TOLERANCE * h for s in steps):
-        return Conductance(g, False, "Smoothing needs evenly spaced voltages.")
-    if n < 2 * SG_HALF_WINDOW + 1:
-        return Conductance(g, False, "Smoothing needs at least 5 points.")
-    for k in range(SG_HALF_WINDOW, n - SG_HALF_WINDOW):
-        window = current[k - SG_HALF_WINDOW : k + SG_HALF_WINDOW + 1]
-        g[k] = sum(w * x for w, x in zip(SG_FIRST, window, strict=True)) / (10 * h)
-    return Conductance(g, True, None)
+    plan = _plan(voltage, smooth)
+    values: list[float | None] = list(current)
+    return Conductance(_derivative(voltage, values, plan), plan.smoothed, plan.note)
+
+
+def ideality_factor(
+    voltage: list[float],
+    current: list[float],
+    smooth: bool,
+    temperature_k: float = IDEALITY_TEMPERATURE_K,
+) -> list[float | None]:
+    """Ideality factor n(V) = (q/kT) · (d ln I / dV)^-1 of a forward-bias sweep.
+
+    d ln I / dV is differentiated like dI/dV (same smoothing rules). n is None where
+    I <= 0 (ln I does not exist), next to such points (the derivative needs them),
+    and where d ln I / dV <= 0 (n would be negative or infinite).
+    """
+    ln_current = [math.log(i) if i > 0 else None for i in current]
+    slopes = _derivative(voltage, ln_current, _plan(voltage, smooth))
+    thermal_voltage = BOLTZMANN_J_PER_K * temperature_k / ELEMENTARY_CHARGE_C  # kT/q, V
+    return [1 / (thermal_voltage * s) if s is not None and s > 0 else None for s in slopes]
 
 
 def linear_fit(voltage: list[float], current: list[float], v_min: float, v_max: float) -> LinearFit:
@@ -644,6 +692,8 @@ def iv_curve(
         abs_current=[abs(i) if i != 0 else None for i in current],
         points=len(voltage),
         conductance=g.values,
+        ideality_factor=ideality_factor(voltage, current, smooth),
+        temperature_k=IDEALITY_TEMPERATURE_K,
         smoothed=g.smoothed,
         derivative_note=g.note,
         fit=fit,
