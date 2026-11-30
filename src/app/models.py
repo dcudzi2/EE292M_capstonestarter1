@@ -275,3 +275,23 @@ class IVCurve(BaseModel):
         description="|I1| in amps for a log axis; null where the current is exactly zero."
     )
     points: int
+    conductance: list[float | None] = Field(
+        description="dI/dV (conductance g) in A/V; null where it cannot be computed."
+    )
+    second_derivative: list[float | None] = Field(
+        description="d²I/dV² in A/V²; null where it cannot be computed (e.g. the end points)."
+    )
+    smoothed: bool = Field(description="True if 5-point Savitzky-Golay derivatives were used.")
+    derivative_note: str | None = Field(
+        description="Why derivatives are missing or unsmoothed, if they are."
+    )
+    threshold_voltage: float | None = Field(
+        description="V_T: voltage of the first local maximum of d²I/dV² that reaches at "
+        "least 10% of its largest value; null if there is none."
+    )
+    threshold_index: int | None = Field(description="Index of V_T in the arrays above.")
+    threshold_current: float | None = Field(description="I1 at V_T, in amps.")
+    threshold_label: str = Field(description="'V_T = 2.556 V' or 'V_T not found'.")
+    threshold_warning: str | None = Field(
+        description="Set when V_T is outside the expected 2-3.5 V range."
+    )

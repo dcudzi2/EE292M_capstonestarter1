@@ -28,7 +28,7 @@ COMPOSE = docker compose -f docker/compose.yaml
 RUN = $(COMPOSE) run --rm --no-deps app
 
 .DEFAULT_GOAL := help
-.PHONY: help build up down verify clean test lint fmt smoke logs shell lock
+.PHONY: help build up down verify clean test lint fmt smoke logs shell iv lock
 
 help: ## List the targets
 	@echo Everyday:
@@ -44,6 +44,7 @@ help: ## List the targets
 	@echo   make smoke    start the app, check a real API result, stop it
 	@echo   make logs     follow the app output
 	@echo   make shell    open a shell inside the container
+	@echo   make iv FILE=data/local/sweep.csv   print the threshold voltage of one CSV
 	@echo Only when dependencies change:
 	@echo   make lock     record exact versions in docker/uv.lock and docker/package-lock.json
 
@@ -84,6 +85,9 @@ logs:
 
 shell: build
 	$(RUN) bash
+
+iv: build
+	$(RUN) python -m app.iv_report "$(FILE)"
 
 lock:
 	$(COMPOSE) --profile tools run --rm --build lock

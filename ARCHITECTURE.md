@@ -29,9 +29,30 @@ curve plotter** (tab "I-V Curves", `#iv`).
   oversize, 422 otherwise), and the page clears the plot. The file is read in
   memory and never stored, although Starlette spools uploads over 1 MB to the
   container's temporary storage for the duration of the request.
+  The same pipeline computes dI/dV and d²I/dV²:
+  - **Plain differences:** three-point formulas that allow uneven steps; d²I/dV²
+    is null at the two ends.
+  - **Savitzky–Golay:** with the `smooth` form field (default true), 5-point
+    quadratic derivatives where the steps are even. The two end points on each
+    side keep their plain values. Uneven steps fall back to plain differences,
+    with a note.
+  - **Monotonic sweeps only:** derivatives need strictly increasing voltage.
+
+  V_T (`threshold_index()`) is the first local maximum of d²I/dV², scanning up
+  in voltage, that reaches 10% of the largest value and is the largest within
+  3 points on each side. Outside 2–3.5 V the response carries a warning. All
+  derivative and V_T work is in the backend; the page only shows it.
 - The I-V page (`src/web/iv.js`) uploads to this app only, then plots with
-  Plotly: linear or log y, linear x, and hover readout of V and I. Plotly's
-  modebar adds zoom, pan and PNG download.
+  Plotly:
+  - linear or log y, linear x, and hover readout of V and I
+  - optional dI/dV and d²I/dV² traces on their own right-hand axes
+  - a V_T marker, and the V_T box with its warning beside the plot
+
+  Toggling smoothing re-sends the file. Plotly's modebar adds zoom, pan and
+  PNG download.
+- `make iv FILE=…` runs the same pipeline on one file (`app/iv_report.py`) and
+  prints V_T and the table of d²I/dV² peaks. Measurement files for this go in
+  `data/local/`, which git ignores.
 - `POST /api/stack/layout` takes a stack (layers listed bottom first:
   exactly one substrate, then films and multiple-quantum-well regions) and
   returns the drawing: blocks top to bottom in diagram units, thickness
@@ -66,7 +87,7 @@ curve plotter** (tab "I-V Curves", `#iv`).
   copied to `/opt/vendor` and served at `/vendor/plotly-basic.min.js`.
 
 Not built yet: the rest of the I-V tools in PROMPT.md (folders of CSVs,
-grouping by size and tags, ideality factor, threshold voltage).
+grouping by size and tags, ideality factor).
 
 ### Departures from the specification below
 
@@ -162,6 +183,8 @@ While developing:
   stop it again.
 - `logs` and `shell`: follow the app's output; open a shell inside the
   container.
+- `iv FILE=path.csv`: print the I-V threshold voltage and d²I/dV² peaks of
+  one file.
 
 Only when dependencies change:
 

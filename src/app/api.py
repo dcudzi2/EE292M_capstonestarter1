@@ -3,8 +3,9 @@
 import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, Request, Response, UploadFile
+from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -88,13 +89,21 @@ def post_layout(stack: Stack) -> StackLayout:
 
 
 @app.post("/api/iv/curve", responses={413: {"description": "File larger than 10 MB"}})
-async def post_iv_curve(file: UploadFile) -> IVCurve:
-    """Read V1 (V) and I1 (A) from an uploaded Keysight B1500A .csv export. Nothing is kept."""
+async def post_iv_curve(
+    file: UploadFile,
+    smooth: Annotated[
+        bool, Form(description="Use 5-point Savitzky-Golay derivatives (default true).")
+    ] = True,
+) -> IVCurve:
+    """Read V1 (V) and I1 (A) from an uploaded B1500A .csv, with dI/dV, d²I/dV² and V_T.
+
+    Nothing is kept.
+    """
     try:
         content = await file.read(pipeline.MAX_CSV_BYTES + 1)
     finally:
         await file.close()
-    return pipeline.iv_curve(file.filename or "", content)
+    return pipeline.iv_curve(file.filename or "", content, smooth)
 
 
 app.mount("/vendor", StaticFiles(directory=VENDOR_DIR, check_dir=False), name="vendor")

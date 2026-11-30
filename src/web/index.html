@@ -77,8 +77,31 @@
           </fieldset>
         </div>
         <p id="iv-error" class="error" role="alert" hidden></p>
-        <div id="iv-plot" class="iv-plot" aria-label="I-V curve plot"></div>
-        <p id="iv-empty" class="iv-empty">Choose a .csv file to plot its I-V curve.</p>
+        <div class="iv-layout">
+          <div class="iv-plot-area">
+            <div id="iv-plot" class="iv-plot" aria-label="I-V curve plot"></div>
+            <p id="iv-empty" class="iv-empty">Choose a .csv file to plot its I-V curve.</p>
+          </div>
+          <aside class="iv-side" aria-label="Threshold voltage and curve options">
+            <div class="vt-box">
+              <div class="vt-caption">Threshold voltage</div>
+              <output id="iv-vt" class="vt-value" aria-live="polite">—</output>
+              <div class="vt-method">First maximum of d²I/dV²</div>
+            </div>
+            <p id="iv-vt-warning" class="vt-warning" role="status" hidden></p>
+            <fieldset class="iv-options">
+              <legend>Show curves</legend>
+              <label><input type="checkbox" id="iv-show-g"> dI/dV (conductance g)</label>
+              <label><input type="checkbox" id="iv-show-d2"> d²I/dV²</label>
+            </fieldset>
+            <fieldset class="iv-options">
+              <legend>Derivatives</legend>
+              <label><input type="checkbox" id="iv-smooth" checked> Savitzky–Golay smoothing
+                (5-point)</label>
+            </fieldset>
+            <p id="iv-note" class="iv-note" hidden></p>
+          </aside>
+        </div>
       </section>
     </div>
   </main>
