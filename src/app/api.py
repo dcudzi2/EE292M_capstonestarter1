@@ -107,6 +107,14 @@ async def post_iv_curve(
         float,
         Form(allow_inf_nan=False, description="Ideality factor starts at this voltage, V."),
     ] = pipeline.IDEALITY_MIN_VOLTAGE_DEFAULT,
+    temperature_c: Annotated[
+        float | None,
+        Form(allow_inf_nan=False, description="Temperature for n in °C (or give temperature_k)."),
+    ] = None,
+    temperature_k: Annotated[
+        float | None,
+        Form(allow_inf_nan=False, description="Temperature for n in K (default 295.15 K)."),
+    ] = None,
 ) -> IVCurve:
     """Read V1 (V) and I1 (A) from an uploaded B1500A .csv, with dI/dV and V_T.
 
@@ -118,11 +126,14 @@ async def post_iv_curve(
     if fit_min is not None and fit_max is not None and fit_min >= fit_max:
         raise HTTPException(422, "The lower fit limit must be below the upper fit limit.")
     fit_range = (fit_min, fit_max) if fit_min is not None and fit_max is not None else None
+    kelvin = pipeline.resolve_temperature_k(celsius=temperature_c, kelvin=temperature_k)
     try:
         content = await file.read(pipeline.MAX_CSV_BYTES + 1)
     finally:
         await file.close()
-    return pipeline.iv_curve(file.filename or "", content, smooth, fit_range, ideality_min_v)
+    return pipeline.iv_curve(
+        file.filename or "", content, smooth, fit_range, ideality_min_v, kelvin
+    )
 
 
 app.mount("/vendor", StaticFiles(directory=VENDOR_DIR, check_dir=False), name="vendor")

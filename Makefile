@@ -44,7 +44,7 @@ help: ## List the targets
 	@echo   make smoke    start the app, check a real API result, stop it
 	@echo   make logs     follow the app output
 	@echo   make shell    open a shell inside the container
-	@echo   make iv FILE=data/local/sweep.csv FIT=3.6:4.1 NMIN=2   print V_T and min n of one CSV
+	@echo   make iv FILE=data/local/sweep.csv FIT=3.6:4.1 NMIN=2 TEMP_C=22   print V_T and min n of one CSV
 	@echo Only when dependencies change:
 	@echo   make lock     record exact versions in docker/uv.lock and docker/package-lock.json
 
@@ -87,7 +87,7 @@ shell: build
 	$(RUN) bash
 
 iv: build
-	$(RUN) python -m app.iv_report "$(FILE)" "$(FIT)" "$(NMIN)"
+	$(RUN) python -m app.iv_report "$(FILE)" "$(FIT)" "$(NMIN)" "$(TEMP_C)"
 
 lock:
 	$(COMPOSE) --profile tools run --rm --build lock

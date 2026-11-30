@@ -158,3 +158,62 @@ def test_api_rejects_a_bad_start_voltage(value: str):
     response = upload({"ideality_min_v": value})
     assert response.status_code == 422
     assert "ideality_min_v" in response.json()["detail"]
+
+
+# --- temperature ------------------------------------------------------------------------
+
+HOT_K = 350.0
+HOT_CSV = csv_bytes(VOLTS, [diode(v, 1.8, temperature_k=HOT_K) for v in VOLTS])
+INDEX_2_4V = round(2.4 / 0.012)
+
+
+def upload_hot(data: dict):
+    return client.post("/api/iv/curve", files={"file": ("x.csv", HOT_CSV, "text/csv")}, data=data)
+
+
+def test_default_temperature_is_reported_in_both_units():
+    curve = pipeline.iv_curve("x.csv", N_CSV)
+    assert curve.temperature_k == pytest.approx(295.15)
+    assert curve.temperature_c == pytest.approx(22.0)
+
+
+@pytest.mark.parametrize(
+    ("celsius", "kelvin"), [(-73.15, 200.0), (0.0, 273.15), (22.0, 295.15), (226.85, 500.0)]
+)
+def test_celsius_and_kelvin_convert(celsius: float, kelvin: float):
+    assert pipeline.resolve_temperature_k(celsius=celsius) == pytest.approx(kelvin)
+    assert pipeline.resolve_temperature_k(kelvin=kelvin) == pytest.approx(kelvin)
+
+
+def test_chosen_temperature_gives_back_the_true_n():
+    curve = pipeline.iv_curve("x.csv", HOT_CSV, temperature_k=HOT_K)
+    assert curve.ideality_factor[INDEX_2_4V] == pytest.approx(1.8, rel=1e-6)
+    assert curve.temperature_c == pytest.approx(HOT_K - 273.15)
+
+
+@pytest.mark.parametrize(
+    "data", [{"temperature_k": str(HOT_K)}, {"temperature_c": str(HOT_K - 273.15)}]
+)
+def test_api_takes_temperature_in_either_unit(data: dict):
+    body = upload_hot(data).json()
+    assert body["ideality_factor"][INDEX_2_4V] == pytest.approx(1.8, rel=1e-6)
+    assert body["temperature_k"] == pytest.approx(HOT_K)
+    assert body["temperature_c"] == pytest.approx(HOT_K - 273.15)
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"temperature_k": "350", "temperature_c": "76.85"}, "not both"),
+        ({"temperature_k": "199.9"}, "between 200 K and 500 K"),
+        ({"temperature_k": "500.1"}, "between 200 K and 500 K"),
+        ({"temperature_c": "-80"}, "between 200 K and 500 K"),
+        ({"temperature_c": "300"}, "between 200 K and 500 K"),
+        ({"temperature_k": "nan"}, "temperature_k"),
+        ({"temperature_c": "abc"}, "temperature_c"),
+    ],
+)
+def test_api_rejects_bad_temperatures(data: dict, message: str):
+    response = upload_hot(data)
+    assert response.status_code == 422
+    assert message in response.json()["detail"]

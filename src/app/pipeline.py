@@ -469,7 +469,9 @@ EVEN_STEP_TOLERANCE = 1e-6  # relative
 # Exact SI (2019) constants and the measurement temperature for the ideality factor.
 ELEMENTARY_CHARGE_C = 1.602176634e-19
 BOLTZMANN_J_PER_K = 1.380649e-23
-IDEALITY_TEMPERATURE_K = 273.15 + 22.0  # measurements are taken at 22 °C
+ZERO_CELSIUS_K = 273.15
+IDEALITY_TEMPERATURE_K = ZERO_CELSIUS_K + 22.0  # default: measurements at 22 °C
+TEMPERATURE_RANGE_K = (200.0, 500.0)  # the temperatures this tool is used at
 # Below threshold, n is dominated by noise and leakage; by default start at 2 V.
 IDEALITY_MIN_VOLTAGE_DEFAULT = 2.0
 
@@ -582,6 +584,27 @@ def ideality_factor(
     return [1 / (thermal_voltage * s) if s is not None and s > 0 else None for s in slopes]
 
 
+def resolve_temperature_k(celsius: float | None = None, kelvin: float | None = None) -> float:
+    """The measurement temperature in kelvin, from °C or K (22 °C when neither is given).
+
+    Raises:
+        IVFileError: Both units were given, or the temperature is outside 200-500 K.
+    """
+    if celsius is not None and kelvin is not None:
+        raise IVFileError("Give the temperature in °C or in K, not both.")
+    if celsius is None and kelvin is None:
+        return IDEALITY_TEMPERATURE_K
+    temperature_k = kelvin if kelvin is not None else celsius + ZERO_CELSIUS_K
+    low, high = TEMPERATURE_RANGE_K
+    # The tolerance accepts the limits typed in °C (e.g. -73.15 + 273.15 = 199.99999999999997).
+    if not low - 1e-9 <= temperature_k <= high + 1e-9:
+        raise IVFileError(
+            f"Temperature must be between {low:g} K and {high:g} K "
+            f"({low - ZERO_CELSIUS_K:g} °C to {high - ZERO_CELSIUS_K:g} °C)."
+        )
+    return temperature_k
+
+
 def linear_fit(voltage: list[float], current: list[float], v_min: float, v_max: float) -> LinearFit:
     """Least-squares line I = m·V + b through the points with v_min <= V <= v_max.
 
@@ -637,6 +660,7 @@ def iv_curve(
     smooth: bool = True,
     fit_range: tuple[float, float] | None = None,
     ideality_min_v: float = IDEALITY_MIN_VOLTAGE_DEFAULT,
+    temperature_k: float = IDEALITY_TEMPERATURE_K,
 ) -> IVCurve:
     """Read one I-V sweep (V1 in volts, I1 in amps) from an uploaded CSV.
 
@@ -652,6 +676,7 @@ def iv_curve(
         fit_range: (lower, upper) voltage limits of the linear fit, or None.
         ideality_min_v: The ideality factor is returned only from this voltage up;
             below it, n is null (the derivative still uses all measured points).
+        temperature_k: Measurement temperature for n, in K (see resolve_temperature_k).
 
     Returns:
         The curve, with |I| (null where I is zero) for a log axis, dI/dV, and the
@@ -699,10 +724,13 @@ def iv_curve(
         conductance=g.values,
         ideality_factor=[
             n if v >= ideality_min_v else None
-            for v, n in zip(voltage, ideality_factor(voltage, current, smooth), strict=True)
+            for v, n in zip(
+                voltage, ideality_factor(voltage, current, smooth, temperature_k), strict=True
+            )
         ],
         ideality_min_voltage=ideality_min_v,
-        temperature_k=IDEALITY_TEMPERATURE_K,
+        temperature_k=temperature_k,
+        temperature_c=temperature_k - ZERO_CELSIUS_K,
         smoothed=g.smoothed,
         derivative_note=g.note,
         fit=fit,

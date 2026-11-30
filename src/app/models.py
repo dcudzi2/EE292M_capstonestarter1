@@ -299,7 +299,8 @@ class IVCurve(BaseModel):
     ideality_min_voltage: float = Field(
         description="n is returned only from this voltage up (V); null below it."
     )
-    temperature_k: float = Field(description="Temperature used for n, in K (22 °C).")
+    temperature_k: float = Field(description="Temperature used for n, in K (default 295.15).")
+    temperature_c: float = Field(description="The same temperature in °C (default 22).")
     smoothed: bool = Field(
         description="True if 5-point Savitzky-Golay derivatives (dI/dV, d ln I/dV) were used."
     )

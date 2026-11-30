@@ -1,11 +1,12 @@
 """Print the I-V results for one CSV file.
 
     make iv FILE=data/local/sweep.csv
-    make iv FILE=data/local/sweep.csv FIT=3.6:4.1 NMIN=2.5
+    make iv FILE=data/local/sweep.csv FIT=3.6:4.1 NMIN=2.5 TEMP_C=25
 
 Runs the same pipeline as the web page. With FIT=lower:upper (volts) it fits a
 line over that region and prints V_T, the line's x-intercept. NMIN (volts,
-default 2) is where the ideality factor starts. Nothing is written.
+default 2) is where the ideality factor starts, and TEMP_C (°C, default 22) the
+temperature it uses. Nothing is written.
 """
 
 import math
@@ -26,17 +27,20 @@ def parse_fit(text: str) -> tuple[float, float]:
     return bounds
 
 
-def parse_volts(text: str) -> float:
-    """'2.5' -> 2.5; raises ValueError for anything that is not a finite number."""
+def parse_volts(text: str, name: str = "NMIN") -> float:
+    """'2.5' -> 2.5; raises ValueError (naming `name`) for anything not a finite number."""
     value = float(text)
     if not math.isfinite(value):
-        raise ValueError("NMIN must be a finite number of volts")
+        raise ValueError(f"{name} must be a finite number")
     return value
 
 
-def report(path: Path, fit_range: tuple[float, float] | None, n_min_v: float) -> str:
+def report(
+    path: Path, fit_range: tuple[float, float] | None, n_min_v: float, temperature_k: float
+) -> str:
     """A short text summary of the curve, dI/dV, ideality factor and (given a region) V_T."""
-    curve = pipeline.iv_curve(path.name, path.read_bytes(), True, fit_range, n_min_v)
+    content = path.read_bytes()
+    curve = pipeline.iv_curve(path.name, content, True, fit_range, n_min_v, temperature_k)
     lines = [
         f"File:   {path.name}",
         f"Title:  {curve.title}",
@@ -72,9 +76,9 @@ def report(path: Path, fit_range: tuple[float, float] | None, n_min_v: float) ->
 
 def main(argv: list[str]) -> int:
     """Entry point; returns a process exit code."""
-    if len(argv) not in (2, 3, 4):
+    if len(argv) not in (2, 3, 4, 5):
         print(
-            "usage: make iv FILE=path/to/sweep.csv [FIT=lower:upper] [NMIN=volts]",
+            "usage: make iv FILE=path/to/sweep.csv [FIT=lower:upper] [NMIN=volts] [TEMP_C=celsius]",
             file=sys.stderr,
         )
         return 2
@@ -84,10 +88,13 @@ def main(argv: list[str]) -> int:
         return 2
     fit_text = argv[2] if len(argv) > 2 else ""
     nmin_text = argv[3] if len(argv) > 3 else ""
+    temp_text = argv[4] if len(argv) > 4 else ""
     try:
         fit_range = parse_fit(fit_text) if fit_text else None
         n_min_v = parse_volts(nmin_text) if nmin_text else pipeline.IDEALITY_MIN_VOLTAGE_DEFAULT
-        print(report(path, fit_range, n_min_v))
+        celsius = parse_volts(temp_text, "TEMP_C") if temp_text else None
+        temperature_k = pipeline.resolve_temperature_k(celsius=celsius)
+        print(report(path, fit_range, n_min_v, temperature_k))
     except ValueError as error:  # includes IVFileError
         print(f"Cannot report on {path.name}: {error}", file=sys.stderr)
         return 1
