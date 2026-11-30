@@ -25,6 +25,131 @@ body {
 .page-header p { margin: 0; color: var(--muted); }
 
 main { padding: 12px 24px 32px; }
+
+/* --- tabs ------------------------------------------------------------------ */
+
+.tab-bar {
+  display: flex;
+  gap: 4px;
+  padding: 0 24px;
+  margin-top: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.tab-bar [role="tab"] {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 8px 16px;
+  margin-bottom: -1px;
+  font-weight: 600;
+}
+.tab-bar [role="tab"]:hover { color: var(--ink); }
+.tab-bar [role="tab"][aria-selected="true"] {
+  background: var(--bg);
+  color: var(--accent);
+  border-color: var(--line);
+  border-bottom: 1px solid var(--bg);
+}
+[role="tabpanel"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.panel-intro { margin: 4px 0 8px; color: var(--muted); }
+
+/* --- I-V curves -------------------------------------------------------------- */
+
+.iv-tool {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+}
+.iv-tool h2 { margin-top: 0; }
+.iv-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+
+.file-picker {
+  position: relative;
+  display: inline-block;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.file-picker input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.iv-filename { color: var(--muted); overflow-wrap: anywhere; }
+
+.scale-switch {
+  display: flex;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px 6px;
+  margin: 0;
+}
+.scale-switch legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.scale-switch label { display: flex; align-items: center; gap: 4px; }
+
+.iv-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 16px;
+  align-items: start;
+  margin-top: 12px;
+}
+@media (max-width: 900px) {
+  .iv-layout { grid-template-columns: 1fr; }
+}
+.iv-plot-area { min-width: 0; }
+.iv-side { display: grid; gap: 12px; }
+
+.vt-box {
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+}
+.vt-caption { font-size: 12px; color: var(--muted); }
+.vt-value { display: block; font-size: 22px; font-weight: 700; margin: 4px 0; }
+.vt-method { font-size: 12px; color: var(--muted); }
+.vt-warning {
+  margin: 0;
+  color: #7a4b00;
+  background: #fff4e0;
+  border: 1px solid #e0a040;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.iv-options {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px 10px;
+  margin: 0;
+}
+.iv-options legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.iv-options label { display: flex; align-items: flex-start; gap: 6px; }
+.iv-note { margin: 0; color: var(--muted); font-size: 12px; }
+.fit-row { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.fit-row label { display: flex; align-items: center; gap: 4px; }
+.fit-row input { width: 68px; }
+.iv-options:disabled { opacity: 0.6; }
+.iv-options:disabled .iv-note { opacity: 1; }
+
+.iv-plot { width: 100%; height: 520px; }
+.iv-n-plot { width: 100%; height: 340px; margin-top: 8px; }
+.iv-n-plot[hidden] { display: none; }
+.iv-small-warning { font-size: 11px; color: #7a4b00; }
+.iv-plot[hidden] { display: none; }
+.iv-empty { color: var(--muted); text-align: center; padding: 60px 0; margin: 0; }
 h2 { font-size: 17px; margin: 8px 0 12px; }
 
 .stack-columns {

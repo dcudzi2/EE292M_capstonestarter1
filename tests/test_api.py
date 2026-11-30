@@ -82,3 +82,30 @@ def test_other_material_without_a_name_is_explained():
     stack["layers"][-1]["film"] = {"material": "other", "thickness": 50, "unit": "nm"}
     detail = client.post("/api/stack/layout", json=stack).json()["detail"]
     assert "needs a name" in detail
+
+
+def test_page_has_tabs_for_each_view():
+    html = client.get("/").text
+    assert "<title>Capstone - GaN LEDs</title>" in html
+    assert 'role="tablist"' in html
+    assert 'id="tab-stack"' in html
+    assert 'id="tab-iv"' in html
+    assert 'id="panel-stack"' in html
+    assert 'id="panel-iv"' in html
+    assert ">I-V Curves<" in html
+    assert 'accept=".csv"' in html
+    assert 'src="/vendor/plotly-basic.min.js"' in html
+    assert 'id="iv-show-g"' in html
+    assert 'id="iv-show-n"' not in html  # n has its own plot now
+    assert 'id="iv-n-plot"' in html
+    assert 'id="iv-n-min"' in html
+    assert "may result in unrealistic results" in html
+    for box in ("iv-n-ymin", "iv-n-ymax", "iv-temp-c", "iv-temp-k"):
+        assert f'id="{box}"' in html
+    assert client.get("/tabs.js").status_code == 200
+    assert client.get("/iv.js").status_code == 200
+
+
+def test_page_files_are_revalidated_so_updates_show_up():
+    for path in ("/", "/iv.js", "/styles.css", "/vendor/plotly-basic.min.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path

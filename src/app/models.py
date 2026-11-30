@@ -261,3 +261,57 @@ class Presets(BaseModel):
     units: list[LengthUnit]
     max_periods: int
     default_stack: Stack
+
+
+class LinearFit(BaseModel):
+    """A least-squares line I = slope·V + intercept over a chosen voltage region."""
+
+    v_min: float = Field(description="Lower voltage limit of the fit region, in V.")
+    v_max: float = Field(description="Upper voltage limit of the fit region, in V.")
+    points: int = Field(description="Measured points inside the region (limits included).")
+    slope: float = Field(description="In A/V.")
+    intercept: float = Field(description="Current at V = 0 of the fitted line, in A.")
+    r_squared: float
+    threshold_voltage: float = Field(description="V_T: the line's x-intercept, in V.")
+    line_voltage: list[float] = Field(description="Fit line to draw: from V_T to v_max, in V.")
+    line_current: list[float] = Field(description="Fit line to draw: 0 A, then I at v_max.")
+
+
+class IVCurve(BaseModel):
+    """One I-V sweep read from an uploaded CSV, ready to plot."""
+
+    filename: str
+    title: str = Field(description="Plot title, e.g. '100 µm diameter LED'.")
+    diameter_um: float | None = Field(description="LED diameter from the filename, in µm.")
+    voltage: list[float] = Field(description="V1, in volts.")
+    current: list[float] = Field(description="I1, in amps.")
+    abs_current: list[float | None] = Field(
+        description="|I1| in amps for a log axis; null where the current is exactly zero."
+    )
+    points: int
+    conductance: list[float | None] = Field(
+        description="dI/dV (conductance g) in A/V; null where it cannot be computed."
+    )
+    ideality_factor: list[float | None] = Field(
+        description="n(V) = (q/kT)·(d ln I/dV)^-1, unitless; null where I <= 0 (or next to "
+        "such a point) and where d ln I/dV <= 0."
+    )
+    ideality_min_voltage: float = Field(
+        description="n is returned only from this voltage up (V); null below it."
+    )
+    temperature_k: float = Field(description="Temperature used for n, in K (default 295.15).")
+    temperature_c: float = Field(description="The same temperature in °C (default 22).")
+    smoothed: bool = Field(
+        description="True if 5-point Savitzky-Golay derivatives (dI/dV, d ln I/dV) were used."
+    )
+    derivative_note: str | None = Field(
+        description="Why derivatives are missing or unsmoothed, if they are."
+    )
+    fit: LinearFit | None = Field(description="The linear fit, when a region was given.")
+    fit_error: str | None = Field(description="Why the given region gave no V_T, if it did not.")
+    threshold_voltage: float | None = Field(
+        description="V_T: x-intercept of the linear fit, in V; null without a usable fit."
+    )
+    threshold_label: str = Field(
+        description="'V_T = 2.700 V', 'V_T not found' or 'V_T: set a fit region'."
+    )

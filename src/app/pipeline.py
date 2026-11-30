@@ -1,15 +1,22 @@
-"""Stack layout pipeline: turn a validated stack into a drawable, labelled layout.
+"""Pipelines: LED stack layout and I-V curve reading.
 
 Entry points (one per endpoint):
     presets()      -> GET  /api/presets
     layout_stack() -> POST /api/stack/layout
+    iv_curve()     -> POST /api/iv/curve
 
-The diagram is deliberately not to scale. Film heights grow with the logarithm
-of thickness so a 3 nm layer and a 3 um layer are both readable; the substrate
-has a fixed height and is drawn with a break mark by the page.
+The stack diagram is deliberately not to scale. Film heights grow with the
+logarithm of thickness so a 3 nm layer and a 3 um layer are both readable; the
+substrate has a fixed height and is drawn with a break mark by the page.
 """
 
+import csv
+import io
+import itertools
 import math
+import re
+from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from app.models import (
     COMPOSITION_ELEMENT,
@@ -22,7 +29,9 @@ from app.models import (
     Film,
     FilmLayer,
     Group,
+    IVCurve,
     LengthUnit,
+    LinearFit,
     Material,
     MaterialInfo,
     Presets,
@@ -377,4 +386,355 @@ def presets() -> Presets:
         units=list(LengthUnit),
         max_periods=MAX_PERIODS,
         default_stack=default_stack(),
+    )
+
+
+# --- I-V curves -----------------------------------------------------------------
+
+MAX_CSV_BYTES = 10 * 1024 * 1024
+VOLTAGE_COLUMN = "V1"
+CURRENT_COLUMN = "I1"
+# A number followed by "um", e.g. "100um", "2.5 um", "25UM"; not preceded by a digit or dot.
+DIAMETER_PATTERN = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*um", re.IGNORECASE)
+
+
+class IVFileError(ValueError):
+    """An uploaded file that is not a readable I-V CSV; the message is shown to the user."""
+
+    def __init__(self, message: str, status_code: int = 422) -> None:
+        """Store the user-facing message and the HTTP status to report it with."""
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def led_diameter_um(filename: str) -> float | None:
+    """The LED diameter written in a filename as '<number>um', in µm, or None."""
+    match = DIAMETER_PATTERN.search(filename)
+    return float(match.group(1)) if match else None
+
+
+def _decode(content: bytes) -> str:
+    if b"\x00" in content:
+        raise IVFileError("The file is not a text CSV.")
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return content.decode("cp1252")  # instrument PCs often save Windows-1252 text
+    except UnicodeDecodeError as error:
+        raise IVFileError("The file is not a text CSV.") from error
+
+
+def _read_columns(text: str) -> tuple[list[float], list[float]]:
+    """V1 and I1 from the first DataName/DataValue block of a Keysight B1500A export."""
+    reader = csv.reader(io.StringIO(text))
+    columns: dict[str, int] | None = None
+    voltage: list[float] = []
+    current: list[float] = []
+    for row in reader:
+        if not row:
+            continue
+        tag = row[0].strip()
+        if tag == "DataName":
+            if columns is not None:
+                break  # only the first sweep in the file is plotted
+            names = [cell.strip() for cell in row[1:]]
+            for wanted in (VOLTAGE_COLUMN, CURRENT_COLUMN):
+                if wanted not in names:
+                    raise IVFileError(f"The DataName row has no {wanted} column.")
+            columns = {name: index + 1 for index, name in enumerate(names)}
+        elif tag == "DataValue" and columns is not None:
+            try:
+                v = float(row[columns[VOLTAGE_COLUMN]])
+                i = float(row[columns[CURRENT_COLUMN]])
+            except IndexError, ValueError:
+                v = i = math.nan
+            if not (math.isfinite(v) and math.isfinite(i)):
+                raise IVFileError(f"Could not read V1 and I1 on line {reader.line_num}.")
+            voltage.append(v)
+            current.append(i)
+    if columns is None:
+        raise IVFileError("No DataName row found: expected a Keysight B1500A I/V export.")
+    if not voltage:
+        raise IVFileError("The file has no data rows (no DataValue lines).")
+    return voltage, current
+
+
+# Savitzky-Golay, 5-point window, quadratic fit: first-derivative weights for evenly
+# spaced data (divide by 10 h).
+SG_FIRST = (-2.0, -1.0, 0.0, 1.0, 2.0)
+SG_HALF_WINDOW = 2
+EVEN_STEP_TOLERANCE = 1e-6  # relative
+# Exact SI (2019) constants and the measurement temperature for the ideality factor.
+ELEMENTARY_CHARGE_C = 1.602176634e-19
+BOLTZMANN_J_PER_K = 1.380649e-23
+ZERO_CELSIUS_K = 273.15
+IDEALITY_TEMPERATURE_K = ZERO_CELSIUS_K + 22.0  # default: measurements at 22 °C
+TEMPERATURE_RANGE_K = (200.0, 500.0)  # the temperatures this tool is used at
+# Below threshold, n is dominated by noise and leakage; by default start at 2 V.
+IDEALITY_MIN_VOLTAGE_DEFAULT = 2.0
+
+
+@dataclass(frozen=True)
+class Conductance:
+    """dI/dV of a sweep; None where it cannot be computed."""
+
+    values: list[float | None]
+    smoothed: bool
+    note: str | None
+
+
+class FitError(ValueError):
+    """A fit region that cannot give a threshold voltage; the message is shown to the user."""
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """How a sweep can be differentiated: whether at all, with smoothing, and why not."""
+
+    usable: bool
+    smoothed: bool
+    step: float  # mean voltage step, used by Savitzky-Golay
+    note: str | None
+
+
+def _plan(voltage: list[float], smooth: bool) -> _Plan:
+    n = len(voltage)
+    if n < 3:
+        return _Plan(False, False, 0.0, "Derivatives need at least 3 points.")
+    steps = [b - a for a, b in itertools.pairwise(voltage)]
+    if min(steps) <= 0:
+        return _Plan(False, False, 0.0, "Derivatives need strictly increasing voltage.")
+    h = sum(steps) / len(steps)
+    if not smooth:
+        return _Plan(True, False, h, None)
+    if any(abs(s - h) > EVEN_STEP_TOLERANCE * h for s in steps):
+        return _Plan(True, False, h, "Smoothing needs evenly spaced voltages.")
+    if n < 2 * SG_HALF_WINDOW + 1:
+        return _Plan(True, False, h, "Smoothing needs at least 5 points.")
+    return _Plan(True, True, h, None)
+
+
+def _derivative(v: list[float], y: list[float | None], plan: _Plan) -> list[float | None]:
+    """dy/dV wherever every point the stencil needs is present (not None).
+
+    Three-point differences that allow uneven steps (exact for parabolas): central
+    in the interior, one-sided at the two ends. With smoothing, the 5-point
+    Savitzky-Golay derivative replaces them wherever its whole window is present.
+    """
+    n = len(v)
+    out: list[float | None] = [None] * n
+    if not plan.usable:
+        return out
+    for k in range(1, n - 1):
+        a, b, c = y[k - 1], y[k], y[k + 1]
+        if a is None or b is None or c is None:
+            continue
+        h1, h2 = v[k] - v[k - 1], v[k + 1] - v[k]
+        # Written with differences so a flat curve gives exactly 0, not rounding noise.
+        out[k] = (h1 * h1 * (c - b) + h2 * h2 * (b - a)) / (h1 * h2 * (h1 + h2))
+    if y[0] is not None and y[1] is not None:
+        out[0] = (y[1] - y[0]) / (v[1] - v[0])
+    if y[-1] is not None and y[-2] is not None:
+        out[-1] = (y[-1] - y[-2]) / (v[-1] - v[-2])
+    if plan.smoothed:
+        for k in range(SG_HALF_WINDOW, n - SG_HALF_WINDOW):
+            window = y[k - SG_HALF_WINDOW : k + SG_HALF_WINDOW + 1]
+            if any(x is None for x in window):
+                continue
+            out[k] = sum(w * x for w, x in zip(SG_FIRST, window, strict=True)) / (10 * plan.step)
+    return out
+
+
+def conductance(voltage: list[float], current: list[float], smooth: bool) -> Conductance:
+    """dI/dV (conductance g, in A/V) of an I-V sweep.
+
+    Args:
+        voltage: Volts, which must be strictly increasing.
+        current: Amps, one per voltage.
+        smooth: Use the 5-point Savitzky-Golay (quadratic) derivative where the steps
+            are even and there are enough points; the two points at each end, which
+            the window cannot cover, keep their unsmoothed values.
+
+    Returns:
+        dI/dV, whether smoothing was applied, and a note when it was not possible or
+        no derivative could be computed.
+    """
+    plan = _plan(voltage, smooth)
+    values: list[float | None] = list(current)
+    return Conductance(_derivative(voltage, values, plan), plan.smoothed, plan.note)
+
+
+def ideality_factor(
+    voltage: list[float],
+    current: list[float],
+    smooth: bool,
+    temperature_k: float = IDEALITY_TEMPERATURE_K,
+) -> list[float | None]:
+    """Ideality factor n(V) = (q/kT) · (d ln I / dV)^-1 of a forward-bias sweep.
+
+    d ln I / dV is differentiated like dI/dV (same smoothing rules). n is None where
+    I <= 0 (ln I does not exist), next to such points (the derivative needs them),
+    and where d ln I / dV <= 0 (n would be negative or infinite).
+    """
+    ln_current = [math.log(i) if i > 0 else None for i in current]
+    slopes = _derivative(voltage, ln_current, _plan(voltage, smooth))
+    thermal_voltage = BOLTZMANN_J_PER_K * temperature_k / ELEMENTARY_CHARGE_C  # kT/q, V
+    return [1 / (thermal_voltage * s) if s is not None and s > 0 else None for s in slopes]
+
+
+def resolve_temperature_k(celsius: float | None = None, kelvin: float | None = None) -> float:
+    """The measurement temperature in kelvin, from °C or K (22 °C when neither is given).
+
+    Raises:
+        IVFileError: Both units were given, or the temperature is outside 200-500 K.
+    """
+    if celsius is not None and kelvin is not None:
+        raise IVFileError("Give the temperature in °C or in K, not both.")
+    if celsius is None and kelvin is None:
+        return IDEALITY_TEMPERATURE_K
+    temperature_k = kelvin if kelvin is not None else celsius + ZERO_CELSIUS_K
+    low, high = TEMPERATURE_RANGE_K
+    # The tolerance accepts the limits typed in °C (e.g. -73.15 + 273.15 = 199.99999999999997).
+    if not low - 1e-9 <= temperature_k <= high + 1e-9:
+        raise IVFileError(
+            f"Temperature must be between {low:g} K and {high:g} K "
+            f"({low - ZERO_CELSIUS_K:g} °C to {high - ZERO_CELSIUS_K:g} °C)."
+        )
+    return temperature_k
+
+
+def linear_fit(voltage: list[float], current: list[float], v_min: float, v_max: float) -> LinearFit:
+    """Least-squares line I = m·V + b through the points with v_min <= V <= v_max.
+
+    V_T is the line's x-intercept, -b/m. The fit line to draw runs from (V_T, 0)
+    to (v_max, m·v_max + b).
+
+    Raises:
+        FitError: Fewer than 2 points in the region, a slope <= 0 (no turn-on), or
+            an x-intercept outside the measured sweep (e.g. a fit of the noise floor).
+    """
+    xs = [v for v in voltage if v_min <= v <= v_max]
+    ys = [i for v, i in zip(voltage, current, strict=True) if v_min <= v <= v_max]
+    n = len(xs)
+    if n < 2:
+        raise FitError("The fit region needs at least 2 measured points.")
+    x_mean = sum(xs) / n
+    y_mean = sum(ys) / n
+    sxx = sum((x - x_mean) ** 2 for x in xs)
+    sxy = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys, strict=True))
+    syy = sum((y - y_mean) ** 2 for y in ys)
+    if sxx == 0:
+        raise FitError("The fit region needs at least 2 measured points.")
+    slope = sxy / sxx
+    if slope <= 0 or syy == 0:
+        raise FitError(
+            "The fitted slope is not positive, so the line never crosses I = 0 on a "
+            "rising curve: choose the first linear rise of the curve."
+        )
+    intercept = y_mean - slope * x_mean
+    r_squared = sxy * sxy / (sxx * syy)
+    vt = -intercept / slope
+    if not voltage[0] <= vt <= voltage[-1]:
+        raise FitError(
+            f"The fitted line crosses I = 0 at {vt:.3g} V, outside the measured sweep: "
+            "choose the first linear rise of the curve."
+        )
+    return LinearFit(
+        v_min=v_min,
+        v_max=v_max,
+        points=n,
+        slope=slope,
+        intercept=intercept,
+        r_squared=r_squared,
+        threshold_voltage=vt,
+        line_voltage=[vt, v_max],
+        line_current=[0.0, slope * v_max + intercept],
+    )
+
+
+def iv_curve(
+    filename: str,
+    content: bytes,
+    smooth: bool = True,
+    fit_range: tuple[float, float] | None = None,
+    ideality_min_v: float = IDEALITY_MIN_VOLTAGE_DEFAULT,
+    temperature_k: float = IDEALITY_TEMPERATURE_K,
+) -> IVCurve:
+    """Read one I-V sweep (V1 in volts, I1 in amps) from an uploaded CSV.
+
+    Only the V1 and I1 columns are used; R and the header are ignored. The LED
+    diameter is taken from the filename. Nothing is stored. dI/dV is computed
+    across the sweep. When a fit region is given, a straight line is fitted to the
+    points inside it and V_T is the line's x-intercept.
+
+    Args:
+        filename: The uploaded file's name; it must end in .csv.
+        content: The file's bytes, at most MAX_CSV_BYTES.
+        smooth: Use the 5-point Savitzky-Golay derivative when possible.
+        fit_range: (lower, upper) voltage limits of the linear fit, or None.
+        ideality_min_v: The ideality factor is returned only from this voltage up;
+            below it, n is null (the derivative still uses all measured points).
+        temperature_k: Measurement temperature for n, in K (see resolve_temperature_k).
+
+    Returns:
+        The curve, with |I| (null where I is zero) for a log axis, dI/dV, and the
+        fit and V_T when a region was given (or why the region gave no V_T).
+
+    Raises:
+        IVFileError: The file is not a .csv, too large, not text, or not an I/V export.
+    """
+    name = PurePosixPath(filename.replace("\\", "/")).name
+    if not name.lower().endswith(".csv"):
+        raise IVFileError("Only .csv files are accepted.")
+    if len(content) > MAX_CSV_BYTES:
+        raise IVFileError("The file is larger than 10 MB.", status_code=413)
+    if not content.strip():
+        raise IVFileError("The file is empty.")
+    voltage, current = _read_columns(_decode(content))
+    diameter = led_diameter_um(name)
+    title = (
+        f"{_number(diameter, 3)} µm diameter LED"
+        if diameter is not None
+        else "LED (diameter not found)"
+    )
+    g = conductance(voltage, current, smooth)
+    fit: LinearFit | None = None
+    fit_error: str | None = None
+    if fit_range is not None:
+        try:
+            fit = linear_fit(voltage, current, *fit_range)
+        except FitError as error:
+            fit_error = str(error)
+    if fit is not None:
+        label = f"V_T = {fit.threshold_voltage:.3f} V"
+    elif fit_error is not None:
+        label = "V_T not found"
+    else:
+        label = "V_T: set a fit region"
+    return IVCurve(
+        filename=name,
+        title=title,
+        diameter_um=diameter,
+        voltage=voltage,
+        current=current,
+        abs_current=[abs(i) if i != 0 else None for i in current],
+        points=len(voltage),
+        conductance=g.values,
+        ideality_factor=[
+            n if v >= ideality_min_v else None
+            for v, n in zip(
+                voltage, ideality_factor(voltage, current, smooth, temperature_k), strict=True
+            )
+        ],
+        ideality_min_voltage=ideality_min_v,
+        temperature_k=temperature_k,
+        temperature_c=temperature_k - ZERO_CELSIUS_K,
+        smoothed=g.smoothed,
+        derivative_note=g.note,
+        fit=fit,
+        fit_error=fit_error,
+        threshold_voltage=fit.threshold_voltage if fit is not None else None,
+        threshold_label=label,
     )

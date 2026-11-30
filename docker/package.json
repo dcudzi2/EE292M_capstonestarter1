@@ -1,0 +1,9 @@
+{
+  "name": "capstone-gan-leds-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Frontend libraries, installed into the image at build time and served under /vendor/.",
+  "dependencies": {
+    "plotly.js-basic-dist-min": "^3.0.0"
+  }
+}

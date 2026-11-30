@@ -8,6 +8,8 @@ dependencies = [
     "fastapi>=0.115",
     # ASGI server that runs the app.
     "uvicorn>=0.32",
+    # Lets FastAPI receive file uploads (multipart/form-data) for I-V CSVs.
+    "python-multipart>=0.0.20",
 ]
 
 [dependency-groups]

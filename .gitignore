@@ -32,3 +32,6 @@ data/processed/**
 # Secrets and local overrides
 .env
 docker/compose.override.yaml
+
+# Local measurement files for checking the app by hand: never committed
+data/local/

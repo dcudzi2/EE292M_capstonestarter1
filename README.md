@@ -1,7 +1,15 @@
-# GaN LED stack visualizer
+# Capstone - GaN LEDs
 
-A small web app for semiconductor researchers working on GaN LEDs. Its first
-tool draws an LED **material stack** (substrate, buffer, quantum wells,
+A small web app for semiconductor researchers working on GaN LEDs. Its tools
+sit in **tabs** along the top of the page:
+
+- **LED stack**: the material stack visualizer (below).
+- **I-V Curves**: plot a measured I-V sweep from a CSV file (below).
+
+The selected tab is part of the address (`#stack` or `#iv`), so reloading or
+bookmarking keeps it, and switching tabs never loses what you entered.
+
+The first tool draws an LED **material stack** (substrate, buffer, quantum wells,
 electron blocking layer, contacts, any custom layers) as a clean diagram you
 can drop straight into a presentation, instead of aligning rectangles by hand
 in PowerPoint.
@@ -73,6 +81,79 @@ then open `http://127.0.0.1:<that port>`.
 If an input is invalid (for example a thickness of 0) the diagram is cleared
 and a message says which layer and what is wrong.
 
+## Using the I-V Curves tool
+
+- Click **Choose a .csv file** and pick a Keysight B1500A I/V sweep export.
+  Only `.csv` files are accepted (up to 10 MB); Excel, images and anything
+  else are refused with a message.
+- The app plots **current I1 (A)** against **voltage V1 (V)**. The resistance
+  column R and the header are ignored.
+- The plot title comes from the file name: `100um` (or `50um`, `25um`,
+  `5um`, ...) becomes "100 µm diameter LED". Without one, the title says
+  "LED (diameter not found)".
+- Switch the current axis between **Linear** and **Log |I|**. The log plot
+  shows the magnitude of the current, so reverse-bias points appear too;
+  points with exactly zero current are left out.
+- **Hover** over the curve to read V and I at each point. Plotly's toolbar
+  (top right of the plot) zooms, pans, resets and downloads a PNG.
+- **Threshold voltage from a linear fit.** With the current axis on
+  **Linear**, type the voltage limits of the first linear rise of the curve in
+  **From … V to … V** on the right. The region appears on the plot as a
+  shaded band. Dragging on the plot zooms as usual (double-click to reset the
+  view), so you can zoom in to pick the limits. The zoom is kept while you
+  type limits or change options, until you load another file.
+
+  The app fits a straight line I = m·V + b to the measured points in the band
+  and reports its x-intercept as **V_T = −b/m** in the box to the right. On the
+  plot:
+  - the fit line is drawn dashed
+  - V_T is marked with a red diamond on the voltage axis
+
+  The slope, R² and number of points used appear under the box. A region that
+  can't give a threshold is explained instead: fewer than 2 points, a slope
+  that isn't rising, or a line that crosses zero outside the sweep.
+- In **Log |I|** mode the fit can't be changed: the boxes are disabled and
+  the band is hidden. The V_T box still shows the value, and V_T is drawn as a vertical
+  dashed line. **Clear fit** removes the region, and loading a new file starts
+  without one.
+- Tick **dI/dV (conductance g)** to overlay the conductance on its own axis on
+  the right.
+- The **ideality factor** n(V) = (q/kT) · (d ln I / dV)⁻¹ has its own plot
+  below the I-V curve.
+  - **Axes:** its y-axis opens at 0–15; change this with **y min** and
+    **y max** in the "Ideality factor" box. It shares the voltage axis with
+    the I-V plot: zooming either plot zooms both, and double-clicking either
+    resets both.
+  - **Temperature:** **T = … °C = … K**, 22 °C (295.15 K) by default, between
+    200 K and 500 K. Edit either box and the other updates, with the value
+    returned by the app. An entry outside the range is explained, and leaving
+    the box puts back the last accepted temperature.
+  - **Start voltage:** n is plotted from **Start at … V** in the "Ideality
+    factor" box on the right, 2 V by default. Below threshold, noise and
+    leakage make n meaningless, as the note under the box warns.
+  - **Blank points:** n is also left blank where I ≤ 0 (forward bias only),
+    next to such points, and where ln I does not rise, for example at
+    compliance.
+- **Savitzky–Golay smoothing (5-point)** smooths dI/dV and d ln I/dV and is
+  on by default.
+  It needs evenly spaced voltages; otherwise plain three-point differences
+  are used and a note says so. Untick it to use plain differences anyway.
+
+To check one file from the command line, put it in `data/local/` (ignored by
+git, never committed) and run, for example:
+
+```
+make iv FILE=data/local/sweep.csv FIT=4.0:4.3
+```
+
+This prints the maximum dI/dV, the minimum ideality factor from 2 V up (or
+from `NMIN=…` volts) at 22 °C (or `TEMP_C=…` °C) and, with `FIT=lower:upper`
+(volts), the fit's slope, R² and V_T.
+
+**Your data stays on your computer.** The file goes only from your browser to
+the app at `127.0.0.1`. It is read in memory and not saved, and the page loads
+nothing from the internet.
+
 ## Commands
 
 `make help` lists every target. The everyday ones:
@@ -87,7 +168,8 @@ and a message says which layer and what is wrong.
 
 While developing: `make test`, `make lint`, `make fmt`, `make smoke`,
 `make logs`, `make shell`. After changing dependencies in
-`docker/pyproject.toml`: `make lock`, then commit both files.
+`docker/pyproject.toml` (Python) or `docker/package.json` (frontend, for
+example Plotly): `make lock`, then commit each manifest with its lock.
 
 The API contract is at <http://127.0.0.1:8000/docs> while the app is running.
 How the project is built is described in [ARCHITECTURE.md](ARCHITECTURE.md).
