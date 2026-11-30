@@ -1,76 +1,125 @@
 // I-V Curves tab.
 //
-// Sends the chosen .csv to POST /api/iv/curve on this app (127.0.0.1) and
-// plots what comes back with Plotly (served locally from /vendor/). The
-// backend reads and validates the file, finds the LED diameter, gives |I| for
-// the log axis, computes dI/dV and d²I/dV² (optionally Savitzky-Golay
-// smoothed) and finds V_T. This file only uploads, draws and handles controls.
+// Sends the chosen .csv (plus the smoothing choice and the fit region) to
+// POST /api/iv/curve on this app (127.0.0.1) and plots what comes back with
+// Plotly (served locally from /vendor/). The backend reads and validates the
+// file, finds the LED diameter, gives |I| for the log axis, computes dI/dV,
+// fits the line over the chosen region and finds V_T. This file only uploads,
+// draws and handles the controls.
 "use strict";
 
 (() => {
   const $ = (id) => document.getElementById(id);
   const panel = $("panel-iv");
   const plot = $("iv-plot");
-  const COLORS = { current: "#2f6db5", g: "#e07b00", d2: "#2a9d55", vt: "#c62828" };
-  let curve = null;     // last successful response
-  let file = null;      // last chosen file, re-sent when smoothing is toggled
-  let uploadSeq = 0;
+  const COLORS = { current: "#2f6db5", g: "#e07b00", fit: "#c62828", band: "rgba(198, 40, 40, 0.10)" };
+  const FIT_DELAY_MS = 400;
 
-  const scale = () => document.querySelector('input[name="iv-scale"]:checked').value;
+  let curve = null;      // last successful response
+  let file = null;       // last chosen file, re-sent when an option changes
+  let fitRange = null;   // [lower, upper] in volts, or null
+  let requestSeq = 0;
+  let typingTimer = null;
+  let listening = false; // Plotly event handlers attached
+
+  const isLog = () => document.querySelector('input[name="iv-scale"]:checked').value === "log";
+  const show = (id, visible) => { $(id).hidden = !visible; };
+
+  // --- talking to the backend ---------------------------------------------------
+
+  async function request() {
+    if (!file) return;
+    const seq = ++requestSeq;
+    const form = new FormData();
+    form.append("file", file, file.name);
+    form.append("smooth", $("iv-smooth").checked ? "true" : "false");
+    if (fitRange) {
+      form.append("fit_min", String(fitRange[0]));
+      form.append("fit_max", String(fitRange[1]));
+    }
+    try {
+      const response = await fetch("/api/iv/curve", { method: "POST", body: form });
+      let body = null;
+      try { body = await response.json(); } catch { /* not JSON */ }
+      if (seq !== requestSeq) return; // a newer request is on its way
+      if (!response.ok) {
+        const message = body && typeof body.detail === "string" ? body.detail : `HTTP ${response.status}`;
+        // A rejected fit region keeps the plot; any other failure clears it.
+        if (curve && fitRange && response.status === 422 && curve.filename === file.name) {
+          showFitProblem(message);
+        } else {
+          showError(message);
+        }
+        return;
+      }
+      curve = body;
+      draw();
+    } catch (error) {
+      if (seq === requestSeq) showError(error.message);
+    }
+  }
+
+  // --- side panel -----------------------------------------------------------------
+
+  function formatVolts(v) {
+    return Number(v.toFixed(3)).toString();
+  }
+
+  function showFitProblem(message) {
+    $("iv-vt").textContent = "V_T not found";
+    $("iv-fit-error").textContent = message;
+    show("iv-fit-error", true);
+    show("iv-fit-stats", false);
+  }
+
+  function updateSide() {
+    $("iv-vt").textContent = curve.threshold_label;
+    $("iv-fit-error").textContent = curve.fit_error ?? "";
+    show("iv-fit-error", Boolean(curve.fit_error));
+    const fit = curve.fit;
+    if (fit) {
+      $("iv-fit-stats").textContent =
+        `Fit ${formatVolts(fit.v_min)}–${formatVolts(fit.v_max)} V · ${fit.points} points · ` +
+        `slope ${fit.slope.toExponential(3)} A/V · R² ${fit.r_squared.toFixed(4)}`;
+    }
+    show("iv-fit-stats", Boolean(fit));
+    $("iv-note").textContent = curve.derivative_note ?? "";
+    show("iv-note", Boolean(curve.derivative_note));
+
+    // The fit can be changed only in linear mode; V_T stays visible either way.
+    const log = isLog();
+    $("iv-fit-controls").disabled = log;
+    $("iv-fit-hint").textContent = log
+      ? "Switch the current axis to Linear to set or adjust the fit."
+      : "Drag across the curve to select the first linear rise, then drag the band's edges to adjust it.";
+    if (document.activeElement !== $("iv-fit-min")) {
+      $("iv-fit-min").value = fitRange ? formatVolts(fitRange[0]) : "";
+    }
+    if (document.activeElement !== $("iv-fit-max")) {
+      $("iv-fit-max").value = fitRange ? formatVolts(fitRange[1]) : "";
+    }
+  }
 
   function clearSide() {
     $("iv-vt").textContent = "—";
-    $("iv-vt-warning").hidden = true;
-    $("iv-note").hidden = true;
+    for (const id of ["iv-fit-error", "iv-fit-stats", "iv-note"]) show(id, false);
+    $("iv-fit-controls").disabled = true;
+    $("iv-fit-min").value = "";
+    $("iv-fit-max").value = "";
   }
 
   function showError(message) {
     curve = null;
     if (window.Plotly) Plotly.purge(plot);   // never leave a stale plot beside an error
+    listening = false;
     plot.hidden = true;
-    $("iv-empty").hidden = true;
+    show("iv-empty", false);
     clearSide();
     $("iv-error").textContent = message;
-    $("iv-error").hidden = false;
+    show("iv-error", true);
   }
 
-  function showSide() {
-    $("iv-vt").textContent = curve.threshold_label;
-    $("iv-vt-warning").textContent = curve.threshold_warning ?? "";
-    $("iv-vt-warning").hidden = !curve.threshold_warning;
-    $("iv-note").textContent = curve.derivative_note ?? "";
-    $("iv-note").hidden = !curve.derivative_note;
-  }
-
-  function derivativeTraces(layout) {
-    const shown = [
-      $("iv-show-g").checked && {
-        key: "g", y: curve.conductance, name: "dI/dV", unit: "A/V", title: "dI/dV (A/V)",
-      },
-      $("iv-show-d2").checked && {
-        key: "d2", y: curve.second_derivative, name: "d²I/dV²", unit: "A/V²", title: "d²I/dV² (A/V²)",
-      },
-    ].filter(Boolean);
-    return shown.map((d, index) => {
-      // The first derivative shown sits on the plot's right edge; a second one is shifted out.
-      const axis = index === 0 ? "y2" : "y3";
-      layout[index === 0 ? "yaxis2" : "yaxis3"] = {
-        title: { text: d.title, font: { color: COLORS[d.key] } },
-        tickfont: { color: COLORS[d.key] },
-        overlaying: "y",
-        side: "right",
-        showgrid: false,
-        zeroline: false,
-        exponentformat: "power",
-        ...(index === 0 ? { anchor: "x" } : { anchor: "free", position: 1, autoshift: true }),
-      };
-      return {
-        x: curve.voltage, y: d.y, yaxis: axis, name: d.name, type: "scatter", mode: "lines",
-        line: { width: 1.5, color: COLORS[d.key] },
-        hovertemplate: `V = %{x:.4g} V<br>${d.name} = %{y:.4e} ${d.unit}<extra></extra>`,
-      };
-    });
-  }
+  // --- drawing ----------------------------------------------------------------------
 
   function draw() {
     if (!curve) return;
@@ -78,7 +127,8 @@
       showError("The plotting library did not load; rebuild with 'make build'.");
       return;
     }
-    const log = scale() === "log";
+    const log = isLog();
+    const fit = curve.fit;
     const layout = {
       title: { text: curve.title },
       xaxis: { title: { text: "Voltage (V)" }, type: "linear", zeroline: true },
@@ -88,10 +138,14 @@
         exponentformat: "power",
       },
       hovermode: "closest",
+      // Linear mode: dragging across the plot selects the fit region (horizontal only).
+      dragmode: log ? "zoom" : "select",
+      selectdirection: "h",
       legend: { orientation: "h", x: 0, y: -0.18 },
       margin: { t: 60, r: 30, b: 80, l: 80 },
       paper_bgcolor: "#ffffff",
       plot_bgcolor: "#ffffff",
+      shapes: [],
     };
     const traces = [{
       x: curve.voltage,
@@ -104,67 +158,130 @@
       hovertemplate: "V = %{x:.4g} V<br>I = %{y:.4e} A<extra></extra>",
       connectgaps: false,
     }];
-    traces.push(...derivativeTraces(layout));
-    layout.margin.r = 30 + 70 * (traces.length - 1);
 
-    const k = curve.threshold_index;
-    const markerY = k === null ? null : (log ? curve.abs_current[k] : curve.current[k]);
-    if (markerY !== null) {
+    if ($("iv-show-g").checked) {
+      layout.yaxis2 = {
+        title: { text: "dI/dV (A/V)", font: { color: COLORS.g } },
+        tickfont: { color: COLORS.g },
+        overlaying: "y", side: "right", anchor: "x",
+        showgrid: false, zeroline: false, exponentformat: "power",
+      };
+      layout.margin.r = 100;
       traces.push({
-        x: [curve.threshold_voltage], y: [markerY], type: "scatter", mode: "markers+text",
-        name: "V_T", text: ["V_T"], textposition: "top left",
-        textfont: { color: COLORS.vt },
-        marker: { symbol: "diamond", size: 12, color: COLORS.vt, line: { color: "#ffffff", width: 1 } },
-        hovertemplate: "V_T = %{x:.3f} V<br>I = %{y:.4e} A<extra></extra>",
+        x: curve.voltage, y: curve.conductance, yaxis: "y2", name: "dI/dV",
+        type: "scatter", mode: "lines", line: { width: 1.5, color: COLORS.g },
+        hovertemplate: "V = %{x:.4g} V<br>dI/dV = %{y:.4e} A/V<extra></extra>",
       });
+    }
+
+    if (!log && fitRange) {
+      // The fit region: a shaded band whose edges can be dragged.
+      layout.shapes.push({
+        type: "rect", xref: "x", yref: "paper", x0: fitRange[0], x1: fitRange[1], y0: 0, y1: 1,
+        fillcolor: COLORS.band, line: { color: COLORS.fit, width: 1, dash: "dot" },
+        layer: "below", editable: true,
+      });
+    }
+    if (fit && !log) {
+      traces.push({
+        x: fit.line_voltage, y: fit.line_current, name: "Linear fit", type: "scatter",
+        mode: "lines", line: { color: COLORS.fit, width: 2, dash: "dash" }, hoverinfo: "skip",
+      });
+      traces.push({
+        x: [fit.threshold_voltage], y: [0], name: "V_T", type: "scatter", mode: "markers+text",
+        text: ["V_T"], textposition: "top left", textfont: { color: COLORS.fit },
+        marker: { symbol: "diamond", size: 12, color: COLORS.fit, line: { color: "#ffffff", width: 1 } },
+        hovertemplate: "V_T = %{x:.3f} V<extra></extra>",
+      });
+    }
+    if (fit && log) {
+      // On a log axis the fit line is meaningless; mark V_T with a vertical dashed line.
+      layout.shapes.push({
+        type: "line", xref: "x", yref: "paper", x0: fit.threshold_voltage, x1: fit.threshold_voltage,
+        y0: 0, y1: 1, line: { color: COLORS.fit, width: 2, dash: "dash" },
+      });
+      layout.annotations = [{
+        x: fit.threshold_voltage, xref: "x", y: 1, yref: "paper", yanchor: "bottom",
+        text: `V_T = ${fit.threshold_voltage.toFixed(3)} V`, showarrow: false,
+        font: { color: COLORS.fit },
+      }];
     }
     layout.showlegend = traces.length > 1;
 
-    $("iv-error").hidden = true;
-    $("iv-empty").hidden = true;
+    show("iv-error", false);
+    show("iv-empty", false);
     plot.hidden = false;
-    showSide();
+    updateSide();
     Plotly.react(plot, traces, layout, {
       responsive: true,
       displaylogo: false,
+      edits: { shapePosition: true },
       toImageButtonOptions: { filename: curve.filename.replace(/\.csv$/i, "") },
+    }).then(listen);
+  }
+
+  // --- choosing the fit region ---------------------------------------------------
+
+  function setFitRange(lower, upper) {
+    if (!Number.isFinite(lower) || !Number.isFinite(upper)) return;
+    const range = lower <= upper ? [lower, upper] : [upper, lower];
+    if (range[0] === range[1]) return;
+    fitRange = range;
+    request();
+  }
+
+  function listen() {
+    if (listening) return;
+    listening = true;
+    // Drag across the plot (select mode) to choose a region.
+    plot.on("plotly_selected", (event) => {
+      if (isLog() || !event || !event.range || !event.range.x) return;
+      const [a, b] = event.range.x;
+      setFitRange(a, b);
+    });
+    // Drag the band's edges (or the whole band) to adjust it.
+    plot.on("plotly_relayout", (update) => {
+      if (isLog() || !fitRange) return;
+      const x0 = update["shapes[0].x0"];
+      const x1 = update["shapes[0].x1"];
+      if (x0 === undefined && x1 === undefined) return;
+      const shape = plot.layout.shapes && plot.layout.shapes[0];
+      if (shape) setFitRange(Number(shape.x0), Number(shape.x1));
     });
   }
 
-  async function upload() {
-    if (!file) return;
-    const seq = ++uploadSeq;
-    const form = new FormData();
-    form.append("file", file, file.name);
-    form.append("smooth", $("iv-smooth").checked ? "true" : "false");
-    try {
-      const response = await fetch("/api/iv/curve", { method: "POST", body: form });
-      let body = null;
-      try { body = await response.json(); } catch { /* not JSON */ }
-      if (seq !== uploadSeq) return; // a newer request is on its way
-      if (!response.ok) {
-        throw new Error(body && typeof body.detail === "string" ? body.detail : `HTTP ${response.status}`);
-      }
-      curve = body;
-      draw();
-    } catch (error) {
-      if (seq === uploadSeq) showError(error.message);
-    }
+  function onTypedLimits() {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => {
+      const lower = $("iv-fit-min").value;
+      const upper = $("iv-fit-max").value;
+      if (lower === "" || upper === "") return; // wait for both
+      fitRange = [Number(lower), Number(upper)];
+      request(); // the backend checks the limits and explains any problem
+    }, FIT_DELAY_MS);
   }
+
+  // --- wiring -----------------------------------------------------------------------
 
   $("iv-file").addEventListener("change", (event) => {
     const [chosen] = event.target.files;
     if (!chosen) return;
     file = chosen;
+    fitRange = null; // a new file starts without a fit
     $("iv-filename").textContent = chosen.name;
-    upload();
+    request();
   });
   for (const radio of document.querySelectorAll('input[name="iv-scale"]')) {
     radio.addEventListener("change", draw);
   }
   $("iv-show-g").addEventListener("change", draw);
-  $("iv-show-d2").addEventListener("change", draw);
-  $("iv-smooth").addEventListener("change", upload); // the backend recomputes derivatives
+  $("iv-smooth").addEventListener("change", request); // the backend recomputes dI/dV
+  $("iv-fit-min").addEventListener("input", onTypedLimits);
+  $("iv-fit-max").addEventListener("input", onTypedLimits);
+  $("iv-fit-clear").addEventListener("click", () => {
+    fitRange = null;
+    request();
+  });
   panel.addEventListener("tab:shown", () => {
     if (curve && window.Plotly) Plotly.Plots.resize(plot);
   });

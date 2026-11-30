@@ -96,29 +96,41 @@ and a message says which layer and what is wrong.
   points with exactly zero current are left out.
 - **Hover** over the curve to read V and I at each point. Plotly's toolbar
   (top right of the plot) zooms, pans, resets and downloads a PNG.
-- **Threshold voltage.** The box to the right of the plot shows
-  `V_T = … V`, which is also marked on the curve with a red diamond. V_T is the
-  first maximum of d²I/dV², scanning up from low voltage. Two rules keep noise
-  out:
-  - A maximum must reach at least 10% of the largest d²I/dV² on the curve.
-  - It must be the largest value within 3 points on either side.
+- **Threshold voltage from a linear fit.** With the current axis on
+  **Linear**:
+  1. Drag across the plot over the first linear rise of the curve. The region
+     appears as a shaded band.
+  2. Drag either edge of the band, or type the limits in **From … V to … V**
+     on the right, to adjust it.
 
-  If V_T falls outside the expected 2–3.5 V, a warning appears under the box.
-- Tick **dI/dV (conductance g)** and/or **d²I/dV²** to overlay them, each on
-  its own axis on the right.
-- **Savitzky–Golay smoothing (5-point)** is on by default. It needs evenly
-  spaced voltages; otherwise plain three-point differences are used and a note
-  says so. Untick it to use plain differences anyway.
+  The app fits a straight line I = m·V + b to the measured points in the band
+  and reports its x-intercept as **V_T = −b/m** in the box to the right. On the
+  plot:
+  - the fit line is drawn dashed
+  - V_T is marked with a red diamond on the voltage axis
+
+  The slope, R² and number of points used appear under the box. A region that
+  can't give a threshold is explained instead: fewer than 2 points, a slope
+  that isn't rising, or a line that crosses zero outside the sweep.
+- In **Log |I|** mode the fit can't be changed: the band and boxes are
+  disabled. The V_T box still shows the value, and V_T is drawn as a vertical
+  dashed line. **Clear fit** removes the region, and loading a new file starts
+  without one.
+- Tick **dI/dV (conductance g)** to overlay the conductance on its own axis on
+  the right.
+- **Savitzky–Golay smoothing (5-point)** smooths dI/dV and is on by default.
+  It needs evenly spaced voltages; otherwise plain three-point differences
+  are used and a note says so. Untick it to use plain differences anyway.
 
 To check one file from the command line, put it in `data/local/` (ignored by
 git, never committed) and run, for example:
 
 ```
-make iv FILE=data/local/sweep.csv
+make iv FILE=data/local/sweep.csv FIT=4.0:4.3
 ```
 
-This prints V_T with and without smoothing, and lists every d²I/dV² peak, so
-you can see which one V_T came from.
+This prints the maximum dI/dV and, with `FIT=lower:upper` (volts), the fit's
+slope, R² and V_T.
 
 **Your data stays on your computer.** The file goes only from your browser to
 the app at `127.0.0.1`. It is read in memory and not saved, and the page loads

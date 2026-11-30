@@ -293,9 +293,7 @@ class IVCurve(BaseModel):
         description="dI/dV (conductance g) in A/V; null where it cannot be computed."
     )
     smoothed: bool = Field(description="True if the 5-point Savitzky-Golay dI/dV was used.")
-    derivative_note: str | None = Field(
-        description="Why dI/dV is missing or unsmoothed, if it is."
-    )
+    derivative_note: str | None = Field(description="Why dI/dV is missing or unsmoothed, if it is.")
     fit: LinearFit | None = Field(description="The linear fit, when a region was given.")
     fit_error: str | None = Field(description="Why the given region gave no V_T, if it did not.")
     threshold_voltage: float | None = Field(

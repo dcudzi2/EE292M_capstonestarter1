@@ -101,9 +101,9 @@ async def post_iv_curve(
         float | None, Form(allow_inf_nan=False, description="Upper limit of the linear fit, V.")
     ] = None,
 ) -> IVCurve:
-    """Read V1 (V) and I1 (A) from an uploaded B1500A .csv, with dI/dV and, given a
-    fit region, a linear fit whose x-intercept is V_T.
+    """Read V1 (V) and I1 (A) from an uploaded B1500A .csv, with dI/dV and V_T.
 
+    Given a fit region, a line is fitted there and V_T is its x-intercept.
     Nothing is kept.
     """
     if (fit_min is None) != (fit_max is None):

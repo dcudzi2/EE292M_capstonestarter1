@@ -86,13 +86,25 @@
             <div class="vt-box">
               <div class="vt-caption">Threshold voltage</div>
               <output id="iv-vt" class="vt-value" aria-live="polite">—</output>
-              <div class="vt-method">First maximum of d²I/dV²</div>
+              <div class="vt-method">x-intercept of the linear fit</div>
             </div>
-            <p id="iv-vt-warning" class="vt-warning" role="status" hidden></p>
+            <p id="iv-fit-error" class="vt-warning" role="status" hidden></p>
+            <fieldset class="iv-options" id="iv-fit-controls" disabled>
+              <legend>Linear fit region</legend>
+              <div class="fit-row">
+                <label>From <input type="number" id="iv-fit-min" step="any" inputmode="decimal"
+                                   aria-label="Lower fit limit in volts"> V</label>
+                <label>to <input type="number" id="iv-fit-max" step="any" inputmode="decimal"
+                                 aria-label="Upper fit limit in volts"> V</label>
+              </div>
+              <button type="button" id="iv-fit-clear" class="secondary">Clear fit</button>
+              <p id="iv-fit-hint" class="iv-note">Drag across the curve to select the first
+                linear rise, then drag the band's edges to adjust it.</p>
+            </fieldset>
+            <p id="iv-fit-stats" class="iv-note" hidden></p>
             <fieldset class="iv-options">
               <legend>Show curves</legend>
               <label><input type="checkbox" id="iv-show-g"> dI/dV (conductance g)</label>
-              <label><input type="checkbox" id="iv-show-d2"> d²I/dV²</label>
             </fieldset>
             <fieldset class="iv-options">
               <legend>Derivatives</legend>

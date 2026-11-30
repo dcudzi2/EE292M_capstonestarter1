@@ -29,30 +29,44 @@ curve plotter** (tab "I-V Curves", `#iv`).
   oversize, 422 otherwise), and the page clears the plot. The file is read in
   memory and never stored, although Starlette spools uploads over 1 MB to the
   container's temporary storage for the duration of the request.
-  The same pipeline computes dI/dV and d²I/dV²:
-  - **Plain differences:** three-point formulas that allow uneven steps; d²I/dV²
-    is null at the two ends.
-  - **Savitzky–Golay:** with the `smooth` form field (default true), 5-point
-    quadratic derivatives where the steps are even. The two end points on each
+  The same pipeline computes dI/dV (`conductance()`):
+  - **Plain differences:** a three-point formula that allows uneven steps.
+  - **Savitzky–Golay:** with the `smooth` form field (default true), a 5-point
+    quadratic derivative where the steps are even. The two end points on each
     side keep their plain values. Uneven steps fall back to plain differences,
     with a note.
-  - **Monotonic sweeps only:** derivatives need strictly increasing voltage.
+  - **Monotonic sweeps only:** dI/dV needs strictly increasing voltage.
 
-  V_T (`threshold_index()`) is the first local maximum of d²I/dV², scanning up
-  in voltage, that reaches 10% of the largest value and is the largest within
-  3 points on each side. Outside 2–3.5 V the response carries a warning. All
-  derivative and V_T work is in the backend; the page only shows it.
+  With the optional `fit_min` and `fit_max` form fields (volts, finite, both
+  or neither, lower < upper, else 422), `linear_fit()` fits I = m·V + b by
+  ordinary least squares to the points inside the region (limits included).
+  - **V_T = −b/m**, the x-intercept.
+  - **Response:** slope, intercept, R², points used, and the line to draw from
+    (V_T, 0) to the upper limit.
+  - **Regions that give no V_T** come back as `fit_error` (the plot is kept):
+    fewer than 2 points, slope ≤ 0, or an intercept outside the measured sweep
+    (e.g. a fit of the noise floor).
+
+  The second-derivative method was tried and removed; it picked spikes near
+  compliance on real data. All derivative, fit and V_T work is in the
+  backend; the page only shows it.
 - The I-V page (`src/web/iv.js`) uploads to this app only, then plots with
   Plotly:
   - linear or log y, linear x, and hover readout of V and I
-  - optional dI/dV and d²I/dV² traces on their own right-hand axes
-  - a V_T marker, and the V_T box with its warning beside the plot
+  - an optional dI/dV trace on its own right-hand axis
+  - in linear mode, `dragmode: "select"` (horizontal): dragging across the
+    plot chooses the fit region, shown as an editable shaded band (Plotly
+    `edits.shapePosition`) that is kept in sync with the From/To boxes
+  - the dashed fit line and a V_T marker on the voltage axis
 
-  Toggling smoothing re-sends the file. Plotly's modebar adds zoom, pan and
-  PNG download.
-- `make iv FILE=…` runs the same pipeline on one file (`app/iv_report.py`) and
-  prints V_T and the table of d²I/dV² peaks. Measurement files for this go in
-  `data/local/`, which git ignores.
+  In log mode the fit controls are disabled and V_T is a vertical dashed line;
+  the V_T box always shows the backend's label. Changing the region or
+  smoothing re-sends the file (typed limits after a 0.4 s pause). Plotly's
+  modebar adds zoom, pan and PNG download.
+- `make iv FILE=… [FIT=lower:upper]` runs the same pipeline on one file
+  (`app/iv_report.py`) and prints the maximum dI/dV and, given a region, the
+  fit and V_T. Measurement files for this go in `data/local/`, which git
+  ignores.
 - `POST /api/stack/layout` takes a stack (layers listed bottom first:
   exactly one substrate, then films and multiple-quantum-well regions) and
   returns the drawing: blocks top to bottom in diagram units, thickness
@@ -183,8 +197,8 @@ While developing:
   stop it again.
 - `logs` and `shell`: follow the app's output; open a shell inside the
   container.
-- `iv FILE=path.csv`: print the I-V threshold voltage and d²I/dV² peaks of
-  one file.
+- `iv FILE=path.csv [FIT=lower:upper]`: print one file's maximum dI/dV and,
+  given a fit region, its linear fit and V_T.
 
 Only when dependencies change:
 

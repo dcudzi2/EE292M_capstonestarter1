@@ -138,6 +138,11 @@ main { padding: 12px 24px 32px; }
 .iv-options legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .iv-options label { display: flex; align-items: flex-start; gap: 6px; }
 .iv-note { margin: 0; color: var(--muted); font-size: 12px; }
+.fit-row { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.fit-row label { display: flex; align-items: center; gap: 4px; }
+.fit-row input { width: 68px; }
+.iv-options:disabled { opacity: 0.6; }
+.iv-options:disabled .iv-note { opacity: 1; }
 
 .iv-plot { width: 100%; height: 520px; }
 .iv-plot[hidden] { display: none; }
