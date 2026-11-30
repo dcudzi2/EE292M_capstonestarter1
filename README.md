@@ -4,9 +4,9 @@ A small web app for semiconductor researchers working on GaN LEDs. Its tools
 sit in **tabs** along the top of the page:
 
 - **LED stack**: the material stack visualizer (below).
-- **Test**: a placeholder for the next tool; for now it only shows "Test".
+- **I-V Curves**: plot a measured I-V sweep from a CSV file (below).
 
-The selected tab is part of the address (`#stack` or `#test`), so reloading or
+The selected tab is part of the address (`#stack` or `#iv`), so reloading or
 bookmarking keeps it, and switching tabs never loses what you entered.
 
 The first tool draws an LED **material stack** (substrate, buffer, quantum wells,
@@ -81,6 +81,26 @@ then open `http://127.0.0.1:<that port>`.
 If an input is invalid (for example a thickness of 0) the diagram is cleared
 and a message says which layer and what is wrong.
 
+## Using the I-V Curves tool
+
+- Click **Choose a .csv file** and pick a Keysight B1500A I/V sweep export.
+  Only `.csv` files are accepted (up to 10 MB); Excel, images and anything
+  else are refused with a message.
+- The app plots **current I1 (A)** against **voltage V1 (V)**. The resistance
+  column R and the header are ignored.
+- The plot title comes from the file name: `100um` (or `50um`, `25um`,
+  `5um`, ...) becomes "100 µm diameter LED". Without one, the title says
+  "LED (diameter not found)".
+- Switch the current axis between **Linear** and **Log |I|**. The log plot
+  shows the magnitude of the current, so reverse-bias points appear too;
+  points with exactly zero current are left out.
+- **Hover** over the curve to read V and I at each point. Plotly's toolbar
+  (top right of the plot) zooms, pans, resets and downloads a PNG.
+
+**Your data stays on your computer.** The file goes only from your browser to
+the app at `127.0.0.1`. It is read in memory and not saved, and the page loads
+nothing from the internet.
+
 ## Commands
 
 `make help` lists every target. The everyday ones:
@@ -95,7 +115,8 @@ and a message says which layer and what is wrong.
 
 While developing: `make test`, `make lint`, `make fmt`, `make smoke`,
 `make logs`, `make shell`. After changing dependencies in
-`docker/pyproject.toml`: `make lock`, then commit both files.
+`docker/pyproject.toml` (Python) or `docker/package.json` (frontend, for
+example Plotly): `make lock`, then commit each manifest with its lock.
 
 The API contract is at <http://127.0.0.1:8000/docs> while the app is running.
 How the project is built is described in [ARCHITECTURE.md](ARCHITECTURE.md).

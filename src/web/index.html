@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Capstone - GaN LEDs</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/vendor/plotly-basic.min.js" defer></script>
   <script src="/tabs.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/iv.js" defer></script>
 </head>
 <body>
   <header class="page-header">
@@ -16,8 +18,8 @@
   <nav class="tab-bar" role="tablist" aria-label="Views">
     <button type="button" role="tab" id="tab-stack" data-hash="stack"
             aria-controls="panel-stack" aria-selected="true">LED stack</button>
-    <button type="button" role="tab" id="tab-test" data-hash="test"
-            aria-controls="panel-test" aria-selected="false" tabindex="-1">Test</button>
+    <button type="button" role="tab" id="tab-iv" data-hash="iv"
+            aria-controls="panel-iv" aria-selected="false" tabindex="-1">I-V Curves</button>
   </nav>
 
   <main>
@@ -57,8 +59,27 @@
     </section>
     </div>
 
-    <div role="tabpanel" id="panel-test" aria-labelledby="tab-test" tabindex="0" hidden>
-      <div class="placeholder-view"><p>Test</p></div>
+    <div role="tabpanel" id="panel-iv" aria-labelledby="tab-iv" tabindex="0" hidden>
+      <p class="panel-intro">Plot current (I1) against voltage (V1) from a Keysight B1500A
+        .csv export. The file is read by this app on your computer only and is not kept.</p>
+      <section class="iv-tool" aria-labelledby="iv-heading">
+        <h2 id="iv-heading">I-V curve</h2>
+        <div class="iv-controls">
+          <label class="file-picker">
+            <span>Choose a .csv file</span>
+            <input type="file" id="iv-file" accept=".csv">
+          </label>
+          <span id="iv-filename" class="iv-filename">No file chosen</span>
+          <fieldset class="scale-switch">
+            <legend>Current axis</legend>
+            <label><input type="radio" name="iv-scale" value="linear" checked> Linear</label>
+            <label><input type="radio" name="iv-scale" value="log"> Log |I|</label>
+          </fieldset>
+        </div>
+        <p id="iv-error" class="error" role="alert" hidden></p>
+        <div id="iv-plot" class="iv-plot" aria-label="I-V curve plot"></div>
+        <p id="iv-empty" class="iv-empty">Choose a .csv file to plot its I-V curve.</p>
+      </section>
     </div>
   </main>
 </body>

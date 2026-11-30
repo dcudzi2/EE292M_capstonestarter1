@@ -6,16 +6,32 @@ changes. The rules that apply to every task are in AGENTS.md.
 
 ## Current state
 
-The page "Capstone - GaN LEDs" has a tab bar with one panel per tool. The
-first tool is built: the **LED material stack visualizer** (tab "LED stack").
-The second tab, "Test", is a placeholder that shows only the word "Test".
+The page "Capstone - GaN LEDs" has a tab bar with one panel per tool: the
+**LED material stack visualizer** (tab "LED stack", `#stack`) and the **I-V
+curve plotter** (tab "I-V Curves", `#iv`).
 
 - Tabs are plain markup in `index.html` (one `role="tab"` button and one
   `role="tabpanel"` per view), driven by `src/web/tabs.js`, which follows the
   WAI-ARIA tabs pattern and keeps the selected tab in the URL hash. Switching
   only hides panels, so each tool keeps its state. Tabs are interaction
   only, so they have no API. To add a view, add a tab button, its panel, and
-  that view's own script.
+  that view's own script. A panel gets a `tab:shown` event when it becomes
+  visible (the I-V plot uses it to resize).
+- `POST /api/iv/curve` takes one uploaded file (multipart, via
+  `python-multipart`) and returns an I-V curve. Entry point:
+  `pipeline.iv_curve()`. It accepts only files named `.csv`, up to 10 MB, that
+  decode as text. It ignores the browser's reported type, because Windows
+  labels CSVs as Excel. It reads V1 (V) and I1 (A) by column name from the
+  first `DataName`/`DataValue` block of a Keysight B1500A export, ignoring R
+  and the header. It returns |I|, with null where I = 0, for the log axis,
+  and the LED diameter matched as `<number>um` in the filename, titled like
+  "100 µm diameter LED". Errors reach the page as one plain message (413 for
+  oversize, 422 otherwise), and the page clears the plot. The file is read in
+  memory and never stored, although Starlette spools uploads over 1 MB to the
+  container's temporary storage for the duration of the request.
+- The I-V page (`src/web/iv.js`) uploads to this app only, then plots with
+  Plotly: linear or log y, linear x, and hover readout of V and I. Plotly's
+  modebar adds zoom, pan and PNG download.
 - `POST /api/stack/layout` takes a stack (layers listed bottom first:
   exactly one substrate, then films and multiple-quantum-well regions) and
   returns the drawing: blocks top to bottom in diagram units, thickness
@@ -30,7 +46,8 @@ The second tab, "Test", is a placeholder that shows only the word "Test".
   doping, thicknesses, colours; add, delete, ▲/▼ reorder), posts it on every
   change and draws the returned layout as SVG. It exports SVG and PNG and
   copies PNG to the clipboard. The "Show layer outlines" switch is drawing
-  style only, so it stays on the page. It uses no frontend libraries.
+  style only, so it stays on the page. The stack tool uses no frontend
+  libraries.
 - The diagram is not to scale on purpose. Film height grows with
   log10(thickness), clamped to 40–90 units. The substrate has a fixed height
   and a break mark. MQW wells and barriers are thin fixed stripes:
@@ -39,17 +56,20 @@ The second tab, "Test", is a placeholder that shows only the word "Test".
 - Validation lives in `models.py`. Every 422 reaches the page as one plain
   message (for example "Layer 3 from the bottom, film.thickness: …"), and the
   page clears the diagram when it shows one.
-- Every response carries a strict Content-Security-Policy (only `/docs` is
-  exempt, because it needs inline scripts).
+- Every response carries a Content-Security-Policy (only `/docs` is exempt,
+  because it needs inline scripts). Scripts and connections are limited to
+  this app (`script-src 'self'`, `connect-src 'self'`). Styles also allow
+  `'unsafe-inline'`, because Plotly injects its own `<style>` elements.
+- The only frontend library is Plotly's basic bundle
+  (`plotly.js-basic-dist-min`, line and scatter plots only). It is locked in
+  `docker/package-lock.json`, installed by the Dockerfile's frontend stage,
+  copied to `/opt/vendor` and served at `/vendor/plotly-basic.min.js`.
 
-Not built yet: the I-V curve tools described in PROMPT.md.
+Not built yet: the rest of the I-V tools in PROMPT.md (folders of CSVs,
+grouping by size and tags, ideality factor, threshold voltage).
 
 ### Departures from the specification below
 
-- **Two Dockerfile stages, not four.** The page uses no frontend libraries,
-  so there is no Node tool stage, no frontend install stage, no
-  `package.json` and no `/vendor/` route. Add them, as specified, when the
-  first library (for example Plotly for I-V curves) is needed.
 - **Windows Make.** The Makefile works under both sh and cmd.exe (GnuWin32
   Make from PowerShell). On Windows it runs the container as UID/GID 1000,
   because `id` is not available and Docker Desktop maps file ownership itself.
@@ -77,12 +97,13 @@ docker/              everything that builds the development container, and
   compose.yaml
   pyproject.toml     Python dependencies; name, version,
   uv.lock            requires-python = ">=3.14,<3.15"
-  package.json       frontend libraries (not yet: none are used)
+  package.json       frontend libraries (Plotly)
   package-lock.json
 src/app/             the backend: api.py (routes only), pipeline.py, models.py
 src/web/             the page: index.html, tabs.js (tab switching), app.js
-                     (the stack tool), styles.css
-tests/               pytest; smoke.py is run by `make smoke`, not by pytest
+                     (the stack tool), iv.js (the I-V tool), styles.css
+tests/               pytest; smoke.py is run by `make smoke`, not by pytest;
+                     fixtures/ holds synthetic test files, never real data
 docs/                decisions worth remembering, one short file each
 data/                only when the project has data: raw/ is never modified,
                      processed/ is gitignored

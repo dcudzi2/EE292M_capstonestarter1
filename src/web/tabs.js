@@ -17,6 +17,9 @@
       other.tabIndex = selected ? 0 : -1;
       document.getElementById(other.getAttribute("aria-controls")).hidden = !selected;
     }
+    // Lets a view (e.g. a Plotly plot) resize itself once it is visible.
+    document.getElementById(tab.getAttribute("aria-controls"))
+      .dispatchEvent(new CustomEvent("tab:shown"));
     if (focus) tab.focus();
     if (updateHash && location.hash !== `#${tab.dataset.hash}`) {
       history.replaceState(null, "", `#${tab.dataset.hash}`);
